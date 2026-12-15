@@ -114,7 +114,8 @@ func conectar(t *testing.T, rol string) *pgx.Conn {
 
 func TestE2E(t *testing.T) {
 	dominio := env(t, "SV_DOMINIO", "sisventas.localhost")
-	base := "https://app." + dominio + "/api/" + svc + "/establecimientos"
+	api := "https://app." + dominio + "/api/" + svc
+	base := api + "/no-existe"
 	c := cliente(t)
 
 	// 1. Sin token: 401 en el borde (authz), sin llegar al servicio.
@@ -124,11 +125,16 @@ func TestE2E(t *testing.T) {
 	}
 
 	// 2. Token real (vendedor de la empresa A): pasa el borde y el servicio valida
-	// el JWT; sin endpoints todavía, 404 RFC 9457 del propio servicio.
+	// el JWT; una ruta inexistente da 404 RFC 9457 del propio servicio.
 	idp := kc.Nuevo(t, "https://auth."+dominio+"/realms/sisventas", c)
 	r := pedir(t, c, http.MethodGet, base, map[string]string{"Authorization": "Bearer " + idp.Token(t, kc.VendA)}, "")
 	if r.estado != http.StatusNotFound || r.cab.Get("Content-Type") != "application/problem+json" {
 		t.Fatalf("GET con token = %d %s, se esperaba 404 del servicio", r.estado, r.cuerpo)
+	}
+	// Permiso organizacion:configurar con un token real: el vendedor no modifica la empresa (T4).
+	r = pedir(t, c, http.MethodPut, api+"/empresa", map[string]string{"Authorization": "Bearer " + idp.Token(t, kc.VendA), "If-Match": `"1"`}, "{}")
+	if r.estado != http.StatusForbidden {
+		t.Fatalf("PUT /empresa (vendedor) = %d %s, se esperaba 403", r.estado, r.cuerpo)
 	}
 
 	// 3. BD del stack migrada: catálogos con los conteos esperados (rol _app).

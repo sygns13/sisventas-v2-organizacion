@@ -32,6 +32,9 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/obs"
 
 	httpapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/http"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/pg"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/permisos"
 	"github.com/sygns13/sisventas-v2-organizacion/migrations"
 )
 
@@ -80,13 +83,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// JWT validado en el servicio aunque venga por Traefik (ADR-019, H-IDN-03).
-	// Sin política todavía: los endpoints con permisos (organizacion:configurar,
-	// usuarios:gestionar) llegan en T4–T6 con cfgIdP.Politica = auth.MustPolitica(...).
+	// JWT validado en el servicio aunque venga por Traefik (ADR-019, H-IDN-03),
+	// con la política rol → permisos del servicio (internal/permisos).
 	cfgIdP, err := config.Load[auth.Config]("SV_IDP")
 	if err != nil {
 		return err
 	}
+	cfgIdP.Politica = permisos.Politica()
 	verificador, err := auth.NewVerifier(ctx, cfgIdP)
 	if err != nil {
 		return err
@@ -120,6 +123,7 @@ func run() error {
 	srv := httpx.NewServer(cfg.HTTP, httpapi.Rutas(httpapi.Opciones{
 		Autenticacion: auth.HTTPMiddleware(verificador),
 		Idempotencia:  idem.Middleware(poolApp, idem.Opciones{}),
+		Organizacion:  aplicacion.NuevoServicio(pg.NuevoRepositorio(poolApp)),
 	}))
 
 	g, gctx := errgroup.WithContext(ctx)
