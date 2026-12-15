@@ -49,6 +49,14 @@ tasks:
     desc: Copia de catálogos contra su manifiesto, migración al día e igual a contratos (si está el repo)
     cmds: [go test -count=1 ./internal/catalogos]
 
+  contratos:sync:
+    desc: "Copia los JSON Schema de eventos de ../contratos/eventos → contratos/eventos con manifiesto SHA-256 (R196)"
+    cmds: [go run ./cmd/contratos]
+
+  contratos:verificar:
+    desc: Copia de esquemas de eventos contra su manifiesto e igual a contratos (si está el repo)
+    cmds: [go test -count=1 ./internal/contratos]
+
   sqlc:
     desc: Regenera internal/adaptadores/pg/sqlc desde queries/ y migrations/ (contenedor)
     cmds:

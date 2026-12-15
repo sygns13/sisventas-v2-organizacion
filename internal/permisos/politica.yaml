@@ -1,0 +1,7 @@
+# Política rol → permisos de organizacion (ADR-019; libs-go/auth.Politica).
+# Fuente: matriz aprobada de 02-identidad requirements §5.1 (R15) y 03 requirements §5.1.
+# Lecturas (empresa, establecimientos, catálogos): cualquier usuario del tenant, por GraphQL (T8).
+# usuarios:gestionar llega con T6; las cuentas de servicio (gRPC) con T7.
+roles:
+  empresa-owner: [organizacion:configurar]
+  empresa-admin: [organizacion:configurar]
