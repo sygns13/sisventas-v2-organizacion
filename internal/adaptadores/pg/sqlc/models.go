@@ -8,16 +8,155 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type Contadore struct {
-	TenantID uuid.UUID
-	Total    int64
+type AltasEmpresa struct {
+	Ruc           string
+	Paso          string
+	Estado        string
+	Detalle       []byte
+	IniciadoEn    time.Time
+	ActualizadoEn time.Time
 }
 
-type Ping struct {
-	TenantID     uuid.UUID
-	ID           uuid.UUID
-	Mensaje      string
-	RegistradoEn time.Time
+type AuditoriaConfiguracion struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Actor     string
+	Accion    string
+	Entidad   string
+	EntidadID string
+	Antes     []byte
+	Despues   []byte
+	TraceID   pgtype.Text
+	CreadoEn  time.Time
+}
+
+type Departamento struct {
+	Codigo string
+	Nombre string
+}
+
+type Distrito struct {
+	Ubigeo    string
+	Provincia string
+	Nombre    string
+}
+
+type Empresa struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	Ruc             string
+	RazonSocial     string
+	NombreComercial pgtype.Text
+	DireccionFiscal string
+	Ubigeo          string
+	Telefono        pgtype.Text
+	Email           pgtype.Text
+	LogoRef         pgtype.Text
+	Estado          string
+	KcOrgID         pgtype.Text
+	Version         int32
+	LegacyID        pgtype.Int4
+	CreadoEn        time.Time
+	ActualizadoEn   time.Time
+	CreadoPor       pgtype.Text
+	ActualizadoPor  pgtype.Text
+}
+
+type Establecimiento struct {
+	ID                    uuid.UUID
+	TenantID              uuid.UUID
+	Nombre                string
+	Codigo                string
+	CodigoSunat           string
+	EsPuntoVenta          bool
+	EsAlmacen             bool
+	Direccion             string
+	Ubigeo                string
+	HeredaDomicilioFiscal bool
+	Activo                bool
+	Version               int32
+	LegacyID              pgtype.Int4
+	CreadoEn              time.Time
+	ActualizadoEn         time.Time
+	CreadoPor             pgtype.Text
+	ActualizadoPor        pgtype.Text
+}
+
+type ModulosEmpresa struct {
+	TenantID       uuid.UUID
+	Modulo         string
+	Habilitado     bool
+	ActualizadoEn  time.Time
+	ActualizadoPor pgtype.Text
+}
+
+type PreferenciasEmpresa struct {
+	TenantID             uuid.UUID
+	ImpresionCopias      int16
+	ImpresionVistaPrevia bool
+	ImpresionFormato     string
+	MfaObligatorioAdmins bool
+	MonedaPredeterminada string
+	Version              int32
+	ActualizadoEn        time.Time
+	ActualizadoPor       pgtype.Text
+}
+
+type Provincia struct {
+	Codigo       string
+	Departamento string
+	Nombre       string
+}
+
+type TasasImpuesto struct {
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	CodigoTributo  string
+	Nombre         string
+	Porcentaje     pgtype.Numeric
+	VigenteDesde   pgtype.Date
+	VigenteHasta   pgtype.Date
+	Predeterminada bool
+	Version        int32
+	CreadoEn       time.Time
+	CreadoPor      pgtype.Text
+}
+
+type TiposDocumentoIdentidad struct {
+	Codigo      string
+	Abreviatura string
+	Descripcion string
+	LongitudMin pgtype.Int2
+	LongitudMax pgtype.Int2
+	SoloDigitos bool
+	Activo      bool
+}
+
+type UsuarioEstablecimiento struct {
+	TenantID          uuid.UUID
+	UsuarioID         string
+	EstablecimientoID uuid.UUID
+}
+
+type UsuariosEmpresa struct {
+	ID                    string
+	TenantID              uuid.UUID
+	Email                 string
+	Nombres               string
+	Apellidos             string
+	TipoDocumento         pgtype.Text
+	NumeroDocumento       pgtype.Text
+	Telefono              pgtype.Text
+	Roles                 []string
+	TodosEstablecimientos bool
+	Estado                string
+	Version               int32
+	LegacyID              pgtype.Int4
+	CreadoEn              time.Time
+	ActualizadoEn         time.Time
+	CreadoPor             pgtype.Text
+	ActualizadoPor        pgtype.Text
 }

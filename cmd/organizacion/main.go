@@ -1,9 +1,10 @@
 // Servicio organizacion (generado desde plataforma/templates/go-service).
 //
 // Wiring: config → obs → verificador JWT (libs-go/auth, JWKS del IdP) →
-// migraciones (rol _owner) → pools _app y _relay → dos conexiones NATS (relay
-// y consumidores, R86) → HTTP + relay del outbox + consumidores, hasta
-// SIGINT/SIGTERM.
+// migraciones (rol _owner: esquema + catálogos) → pools _app y _relay →
+// conexión NATS del relay → HTTP + relay del outbox, hasta SIGINT/SIGTERM.
+// Organización no consume eventos en esta entrega (design §5): sin
+// conexión de consumidores (R86 aplica cuando los haya).
 //
 //	organizacion          sirve
 //	organizacion salud    GET /health/ready local (healthcheck del contenedor distroless)
@@ -31,9 +32,6 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/obs"
 
 	httpapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/http"
-	natsapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/nats"
-	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/pg"
-	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/migrations"
 )
 
@@ -83,8 +81,8 @@ func run() error {
 		return err
 	}
 	// JWT validado en el servicio aunque venga por Traefik (ADR-019, H-IDN-03).
-	// Sin política: el ejemplo pings no exige permisos, solo usuario con empresa
-	// (cada servicio carga la suya: cfgIdP.Politica = auth.MustPolitica(...)).
+	// Sin política todavía: los endpoints con permisos (organizacion:configurar,
+	// usuarios:gestionar) llegan en T4–T6 con cfgIdP.Politica = auth.MustPolitica(...).
 	cfgIdP, err := config.Load[auth.Config]("SV_IDP")
 	if err != nil {
 		return err
@@ -112,21 +110,14 @@ func run() error {
 	}
 	defer poolRelay.Close()
 
-	// Dos conexiones NATS: el relay no compite con los consumidores (R86, P-PLT-11).
 	ncRelay, jsRelay, err := eventos.Connect(nombre+"-relay", cfg.NATS)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = ncRelay.Drain() }()
-	ncCons, jsCons, err := eventos.Connect(nombre+"-consumidores", cfg.NATS)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = ncCons.Drain() }()
 
-	casos := aplicacion.NuevoServicio(pg.NuevoPings(poolApp))
-	cfg.HTTP.Checks = []httpx.Check{datos.Check(poolApp), eventos.Check(ncRelay), eventos.Check(ncCons), auth.Check(verificador)}
-	srv := httpx.NewServer(cfg.HTTP, httpapi.Rutas(casos, httpapi.Opciones{
+	cfg.HTTP.Checks = []httpx.Check{datos.Check(poolApp), eventos.Check(ncRelay), auth.Check(verificador)}
+	srv := httpx.NewServer(cfg.HTTP, httpapi.Rutas(httpapi.Opciones{
 		Autenticacion: auth.HTTPMiddleware(verificador),
 		Idempotencia:  idem.Middleware(poolApp, idem.Opciones{}),
 	}))
@@ -137,7 +128,6 @@ func run() error {
 		return httpx.Run(gctx, srv, cfg.ApagadoGracia)
 	})
 	g.Go(func() error { return eventos.RunRelay(gctx, poolRelay, jsRelay, eventos.RelayOpts{}) })
-	g.Go(func() error { return natsapi.ConsumirContador(gctx, jsCons, poolApp) })
 	return g.Wait()
 }
 

@@ -1,0 +1,35 @@
+{
+  "ubigeo-inei": {
+    "descripcion": "Códigos de ubicación geográfica (ubigeo) del INEI: departamentos, provincias y distritos. SUNAT usa esta codificación (catálogo 13, schemeAgencyName PE:INEI).",
+    "publicador": "Instituto Nacional de Estadística e Informática (INEI)",
+    "version": "UBIGEO 2022 (1 891 distritos)",
+    "fecha_fuente": "2023-09-07",
+    "urls": [
+      "https://www.datosabiertos.gob.pe/dataset/ubigeos-c%C3%B3digos-de-ubicaci%C3%B3n-geogr%C3%A1fica-instituto-nacional-de-estad%C3%ADstica-e-inform%C3%A1tica-inei",
+      "https://www.datosabiertos.gob.pe/sites/default/files/UBIGEO%202022_1891%20distritos.xlsx",
+      "https://www.inei.gob.pe/media/DATOS_ABIERTOS/UBIGEOS/UBIGEOS_2022_1891_distritos.zip"
+    ],
+    "licencia": "Open Data Commons Open Database License (ODbL)",
+    "archivo_fuente": "fuente/UBIGEO 2022_1891 distritos.xlsx",
+    "sha256_fuente": "4270794025045dc2a994e16f9b6dd508c3e0019cb26dfab1d339d1ec57d7d77e",
+    "archivos": {
+      "departamentos.csv": { "filas": 25, "sha256": "730c1edb004d9c20ccf7a1015f64c756704cdeef3fd65a433627dc6f90e6c4fa" },
+      "provincias.csv": { "filas": 196, "sha256": "62a4e3c756f4a2297ed43fc40dcd79218800ddf4db8db22a975adea1b9b1967a" },
+      "distritos.csv": { "filas": 1891, "sha256": "e691bac153265a9551ae7f24f309032a2537335ba5907b90d3be08b1b8ab3335" }
+    }
+  },
+  "sunat-06": {
+    "descripcion": "Catálogo 06 de SUNAT: códigos de tipo de documento de identidad. Códigos y descripciones literales de la fuente; abreviatura y longitudes son datos propios (03-organizacion T2, ver README).",
+    "publicador": "Superintendencia Nacional de Aduanas y de Administración Tributaria (SUNAT)",
+    "version": "Anexo 8 consolidado, hoja Catálogos de AjustesValidacionesCPEv20261125.xlsx",
+    "fecha_fuente": "2026-11-25",
+    "urls": [
+      "https://cpe.sunat.gob.pe/",
+      "sisventas-v2/facturacion/docs/fuentes/AjustesValidacionesCPEv20261125.xlsx"
+    ],
+    "licencia": "Información pública de SUNAT",
+    "archivos": {
+      "tipos-documento-identidad.csv": { "filas": 13, "sha256": "e4fc40235eb3a56d54c3c443852f34b6911b0b78a90b19752737d3a2c3ab5b0b" }
+    }
+  }
+}

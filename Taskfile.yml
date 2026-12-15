@@ -19,7 +19,7 @@ tasks:
     cmds: [go build ./...]
 
   test:
-    desc: "Pruebas unitarias (sin Docker). Una sola: task test -- -run TestNuevoPing ./internal/dominio"
+    desc: "Pruebas unitarias (sin Docker). Una sola: task test -- -run TestMigracionAlDia ./internal/catalogos"
     cmds: ["go test -short {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}"]
 
   test:integracion:
@@ -41,13 +41,21 @@ tasks:
         docker run --rm -v "{{.RAIZ}}:/w" {{.GOCACHE_VOL}} -v sv-golangcicache:/root/.cache/golangci-lint
         -e GOFLAGS=-buildvcs=false -w /w/{{.SVC}} {{.SV_IMG_GOLANGCI}} golangci-lint run ./...
 
+  catalogos:sync:
+    desc: "Copia ../contratos/catalogos → catalogos/ y regenera migrations/00002_catalogos.sql (P-ORG-04)"
+    cmds: [go run ./cmd/catalogos]
+
+  catalogos:verificar:
+    desc: Copia de catálogos contra su manifiesto, migración al día e igual a contratos (si está el repo)
+    cmds: [go test -count=1 ./internal/catalogos]
+
   sqlc:
     desc: Regenera internal/adaptadores/pg/sqlc desde queries/ y migrations/ (contenedor)
     cmds:
       - docker run --rm -v "{{.ROOT_DIR}}:/src" -w /src {{.SV_IMG_SQLC}} generate
 
   up:
-    desc: Construye y levanta el servicio en el stack local (requiere `task up` en plataforma)
+    desc: Construye y levanta el servicio en el stack local (requiere `task up:identidad` y `task db:roles-plataforma` en plataforma; o todo junto con `task up:organizacion` allí)
     cmds: ['task -d ../plataforma servicio:up SVC={{.SVC}}']
 
   logs:
@@ -56,5 +64,5 @@ tasks:
     cmds: ['docker logs -f --tail 200 sisventas-v2-{{.SVC}}-1']
 
   e2e:
-    desc: "Punta a punta por Traefik: HTTP → outbox → NATS → consumidor, traza en Tempo y p95 del outbox"
+    desc: "Punta a punta por Traefik: 401 en el borde, token real llega al servicio, catálogos cargados (T11 la amplía)"
     cmds: [go test -tags e2e -count=1 -v ./test/e2e]
