@@ -25,12 +25,19 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/testkit"
 
 	httpapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/http"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/pg"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/contratos"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/dominio"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/permisos"
 )
+
+// Tasa IGV 18 % sembrada en cada tenant.
+func igvInicial(tid uuid.UUID) uuid.UUID {
+	s := tid.String()
+	return uuid.MustParse("0193a1c0-0000-7000-8000-3000000000" + s[len(s)-2:])
+}
 
 // Establecimiento 0000 de cada tenant sembrado (hereda el domicilio fiscal).
 func principal(tid uuid.UUID) uuid.UUID {
@@ -40,21 +47,24 @@ func principal(tid uuid.UUID) uuid.UUID {
 
 type api struct {
 	entorno
-	t     *testing.T
-	idp   *authkit.IdP
-	h     http.Handler
-	relay *pgxpool.Pool
-	val   *contratos.Validador
+	t         *testing.T
+	idp       *authkit.IdP
+	identidad *identidad.Memoria // IdentidadPort (doble hasta T6)
+	h         http.Handler
+	relay     *pgxpool.Pool
+	val       *contratos.Validador
 }
 
 // nuevaAPI levanta una BD migrada con las empresas A y B (cada una con su
-// establecimiento 0000, como orgctl) y el handler HTTP real del servicio.
+// establecimiento 0000, la tasa IGV 18 % predeterminada desde 2020, los cinco
+// módulos habilitados y las preferencias predeterminadas, como orgctl) y el
+// handler HTTP real del servicio.
 func nuevaAPI(t *testing.T) *api {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("integración: requiere Docker")
 	}
-	a := &api{entorno: nuevoEntorno(t), t: t, idp: authkit.NuevoIdP(t)}
+	a := &api{entorno: nuevoEntorno(t), t: t, idp: authkit.NuevoIdP(t), identidad: identidad.NuevaMemoria()}
 	a.relay = testkit.Pool(t, a.bd.Relay)
 	for i, tid := range []uuid.UUID{testkit.TenantA, testkit.TenantB} {
 		a.exec(t, `INSERT INTO empresas (id, ruc, razon_social, direccion_fiscal, ubigeo, estado)
@@ -64,6 +74,11 @@ func nuevaAPI(t *testing.T) *api {
 		             es_almacen, direccion, ubigeo, hereda_domicilio_fiscal)
 		           VALUES ($1, $2, 'Principal', 'P', '0000', true, true, 'Av. Luzuriaga 123', '020101', true)`,
 			principal(tid), tid)
+		a.exec(t, `INSERT INTO tasas_impuesto (id, tenant_id, codigo_tributo, nombre, porcentaje, vigente_desde, predeterminada)
+		           VALUES ($1, $2, 'IGV', 'IGV 18 %', 18.00, '2020-01-01', true)`, igvInicial(tid), tid)
+		a.exec(t, `INSERT INTO modulos_empresa (tenant_id, modulo, habilitado)
+		           SELECT $1, m, true FROM unnest(ARRAY['INVENTARIO', 'CAJA', 'COMPRAS', 'PROMOCIONES', 'FACTURACION_ELECTRONICA']) m`, tid)
+		a.exec(t, `INSERT INTO preferencias_empresa (tenant_id) VALUES ($1)`, tid)
 	}
 	cfg := a.idp.Config()
 	cfg.Politica = permisos.Politica()
@@ -74,7 +89,7 @@ func nuevaAPI(t *testing.T) *api {
 	a.h = httpx.Handler(httpx.Config{}, httpapi.Rutas(httpapi.Opciones{
 		Autenticacion: auth.HTTPMiddleware(v),
 		Idempotencia:  idem.Middleware(a.app, idem.Opciones{}),
-		Organizacion:  aplicacion.NuevoServicio(pg.NuevoRepositorio(a.app)),
+		Organizacion:  aplicacion.NuevoServicio(pg.NuevoRepositorio(a.app), a.identidad),
 	}))
 	if a.val, err = contratos.NuevoValidador("../../contratos/eventos"); err != nil {
 		t.Fatal(err)

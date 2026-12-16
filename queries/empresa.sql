@@ -5,7 +5,7 @@
 -- Bloquea la fila: serializa los comandos de configuración del tenant
 -- (último punto de venta, ORG-R5; unicidades; versión).
 SELECT id, ruc, razon_social, nombre_comercial, direccion_fiscal, ubigeo, telefono,
-       email, estado, version
+       email, estado, version, version_tasas, version_modulos
   FROM empresas
  WHERE id = @id
    FOR UPDATE;

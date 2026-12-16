@@ -60,6 +60,15 @@ func Rutas(opt Opciones) func(r chi.Router) {
 				r.Post("/{id}/activar", h.cambiarEstado(true))
 				r.Post("/{id}/desactivar", h.cambiarEstado(false))
 			})
+			// H-ORG-04: sin DELETE; una tasa vigente se cierra (ORG-R4).
+			r.Route("/tasas-impuesto", func(r chi.Router) {
+				r.Use(configurar)
+				r.With(opt.Idempotencia).Post("/", h.registrarTasa)
+				r.Put("/{id}", h.modificarTasa)
+				r.Post("/{id}/cerrar-vigencia", h.cerrarVigencia)
+			})
+			r.With(configurar).Put("/modulos", h.modificarModulos)
+			r.With(configurar).Put("/preferencias", h.modificarPreferencias)
 
 			// En el subrouter de Prefijo, chi atiende NotFound y MethodNotAllowed
 			// después de sus middlewares: una ruta desconocida también exige token.

@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/sygns13/sisventas-v2-libs-go/tenant"
 
+	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/dominio"
 )
@@ -24,14 +27,23 @@ type memoria struct {
 	auditoria []aplicacion.Auditoria
 	eventos   []aplicacion.Evento
 	fallo     error // si no es nil, Publicar falla
+
+	tasas   map[uuid.UUID]dominio.TasaImpuesto
+	modulos dominio.EstadoModulos
+	prefs   *dominio.Preferencias // nil = sin fila
+	admins  []string              // owner/admin de la empresa
+	mfaOtra map[string]bool       // owner/admin en otra empresa con MFA (R54)
+	falloBD error                 // si no es nil, InsertarTasa/GuardarTasa fallan (restricción de la BD)
 }
 
 func nuevaMemoria(tid uuid.UUID) *memoria {
 	return &memoria{
 		tid: tid,
 		empresa: &dominio.Empresa{ID: tid, RUC: "20123456789", RazonSocial: "Andina", DireccionFiscal: "Av. Fiscal 1",
-			Ubigeo: "020101", Estado: dominio.EmpresaActiva, Version: 1},
-		ests: map[uuid.UUID]dominio.Establecimiento{},
+			Ubigeo: "020101", Estado: dominio.EmpresaActiva, Version: 1, VersionTasas: 1, VersionModulos: 1},
+		ests:    map[uuid.UUID]dominio.Establecimiento{},
+		tasas:   map[uuid.UUID]dominio.TasaImpuesto{},
+		mfaOtra: map[string]bool{},
 	}
 }
 
@@ -40,14 +52,86 @@ func (m *memoria) EnTx(ctx context.Context, fn func(tx aplicacion.Tx) error) err
 		return errors.New("tenant del contexto distinto")
 	}
 	emp := *m.empresa
-	ests := maps.Clone(m.ests)
+	ests, tasas, mods := maps.Clone(m.ests), maps.Clone(m.tasas), m.modulos
+	var prefs *dominio.Preferencias
+	if m.prefs != nil {
+		prefs = new(*m.prefs)
+	}
 	aud, evs := len(m.auditoria), len(m.eventos)
 	if err := fn(m); err != nil {
-		*m.empresa, m.ests = emp, ests
+		*m.empresa, m.ests, m.tasas, m.modulos, m.prefs = emp, ests, tasas, mods, prefs
 		m.auditoria, m.eventos = m.auditoria[:aud], m.eventos[:evs]
 		return err
 	}
 	return nil
+}
+
+func (m *memoria) Tasas(context.Context) ([]dominio.TasaImpuesto, error) {
+	out := slices.Collect(maps.Values(m.tasas))
+	slices.SortFunc(out, func(a, b dominio.TasaImpuesto) int { return a.VigenteDesde.Compare(b.VigenteDesde) })
+	return out, nil
+}
+
+func (m *memoria) TasaParaActualizar(_ context.Context, id uuid.UUID) (dominio.TasaImpuesto, error) {
+	t, ok := m.tasas[id]
+	if !ok {
+		return dominio.TasaImpuesto{}, dominio.ErrNoEncontrado
+	}
+	return t, nil
+}
+
+func (m *memoria) InsertarTasa(_ context.Context, t dominio.TasaImpuesto, _ string) error {
+	if m.falloBD != nil {
+		return m.falloBD
+	}
+	m.tasas[t.ID] = t
+	return nil
+}
+
+func (m *memoria) GuardarTasa(_ context.Context, t dominio.TasaImpuesto) error {
+	if m.falloBD != nil {
+		return m.falloBD
+	}
+	m.tasas[t.ID] = t
+	return nil
+}
+
+func (m *memoria) FijarVersionTasas(_ context.Context, _ uuid.UUID, v int) error {
+	m.empresa.VersionTasas = v
+	return nil
+}
+
+func (m *memoria) Modulos(context.Context) (dominio.EstadoModulos, error) { return m.modulos, nil }
+
+func (m *memoria) GuardarModulos(_ context.Context, e dominio.EstadoModulos, _ string) error {
+	m.modulos = e
+	return nil
+}
+
+func (m *memoria) FijarVersionModulos(_ context.Context, _ uuid.UUID, v int) error {
+	m.empresa.VersionModulos = v
+	return nil
+}
+
+func (m *memoria) Preferencias(context.Context) (dominio.Preferencias, error) {
+	if m.prefs == nil {
+		return dominio.PreferenciasPredeterminadas(), nil
+	}
+	return *m.prefs, nil
+}
+
+func (m *memoria) GuardarPreferencias(_ context.Context, p dominio.Preferencias, _ string) error {
+	m.prefs = &p
+	return nil
+}
+
+func (m *memoria) AdministradoresEmpresa(context.Context) ([]string, error) { return m.admins, nil }
+
+// MfaRequerido: R54 con las preferencias de esta empresa (ya cambiadas en la
+// tx) y las de otras empresas (mfaOtra).
+func (m *memoria) MfaRequerido(ctx context.Context, u string) (bool, error) {
+	p, _ := m.Preferencias(ctx)
+	return (slices.Contains(m.admins, u) && p.MfaObligatorioAdmins) || m.mfaOtra[u], nil
 }
 
 func (m *memoria) EmpresaParaActualizar(_ context.Context, id uuid.UUID) (dominio.Empresa, error) {
@@ -140,11 +224,14 @@ func (m *memoria) principal() dominio.Establecimiento {
 
 const actor = "sub-admin"
 
+// reloj: 2026-12-15 10:00 en Lima.
+func reloj() time.Time { return time.Date(2026, 12, 15, 15, 0, 0, 0, time.UTC) }
+
 func entorno(t *testing.T) (context.Context, *memoria, *aplicacion.Servicio) {
 	t.Helper()
 	tid := uuid.New()
 	m := nuevaMemoria(tid)
-	return tenant.With(t.Context(), tid), m, aplicacion.NuevoServicio(m)
+	return tenant.With(t.Context(), tid), m, aplicacion.NuevoServicio(m, identidad.NuevaMemoria(), aplicacion.ConReloj(reloj))
 }
 
 func datos(nombre, codigo, sunat string) dominio.DatosEstablecimiento {
@@ -166,7 +253,7 @@ func cambio() dominio.CambioEmpresa {
 }
 
 func TestSinTenant(t *testing.T) {
-	s := aplicacion.NuevoServicio(nuevaMemoria(uuid.New()))
+	s := aplicacion.NuevoServicio(nuevaMemoria(uuid.New()), identidad.NuevaMemoria())
 	ctx := t.Context()
 	if _, err := s.ModificarEmpresa(ctx, actor, 1, cambio()); !errors.Is(err, aplicacion.ErrSinTenant) {
 		t.Fatal(err)

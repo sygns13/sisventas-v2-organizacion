@@ -22,6 +22,10 @@ type Empresa struct {
 	Email           *string
 	Estado          string
 	Version         int
+	// Versiones por tenant de los agregados de tasas y de módulos
+	// (aggregateversion de sus eventos; R191). No las cambia PUT /empresa.
+	VersionTasas   int
+	VersionModulos int
 }
 
 // CambioEmpresa son los campos que el usuario puede modificar (PUT
