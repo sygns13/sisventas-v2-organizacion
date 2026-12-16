@@ -49,7 +49,8 @@ type api struct {
 	entorno
 	t         *testing.T
 	idp       *authkit.IdP
-	identidad *identidad.Memoria // IdentidadPort (doble hasta T6)
+	identidad *identidad.Memoria // IdentidadPort en memoria (keycloak_test.go usa el real)
+	aut       func(http.Handler) http.Handler
 	h         http.Handler
 	relay     *pgxpool.Pool
 	val       *contratos.Validador
@@ -86,16 +87,23 @@ func nuevaAPI(t *testing.T) *api {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.h = httpx.Handler(httpx.Config{}, httpapi.Rutas(httpapi.Opciones{
-		Autenticacion: auth.HTTPMiddleware(v),
-		Idempotencia:  idem.Middleware(a.app, idem.Opciones{}),
-		Organizacion:  aplicacion.NuevoServicio(pg.NuevoRepositorio(a.app), a.identidad),
-	}))
+	a.aut = auth.HTTPMiddleware(v)
+	a.montar(a.identidad)
 	if a.val, err = contratos.NuevoValidador("../../contratos/eventos"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.verificarEventos)
 	return a
+}
+
+// montar arma el handler real con el IdentidadPort dado (doble en memoria o
+// el adaptador Keycloak de keycloak_test.go).
+func (a *api) montar(idp aplicacion.IdentidadPort, opts ...aplicacion.Opcion) {
+	a.h = httpx.Handler(httpx.Config{}, httpapi.Rutas(httpapi.Opciones{
+		Autenticacion: a.aut,
+		Idempotencia:  idem.Middleware(a.app, idem.Opciones{}),
+		Organizacion:  aplicacion.NuevoServicio(pg.NuevoRepositorio(a.app), idp, opts...),
+	}))
 }
 
 // exec como organizacion_plataforma (BYPASSRLS), como orgctl.

@@ -57,6 +57,14 @@ tasks:
     desc: Copia de esquemas de eventos contra su manifiesto e igual a contratos (si está el repo)
     cmds: [go test -count=1 ./internal/contratos]
 
+  realm:sync:
+    desc: "Copia el realm de Keycloak de ../identidad (realm/sisventas.yaml, realm-fgap/aplicar.js) → test/integracion/testdata/identidad con manifiesto SHA-256 (R215)"
+    cmds: [go run ./cmd/realm]
+
+  realm:verificar:
+    desc: Copia del realm contra su manifiesto e igual a identidad (si está el repo)
+    cmds: [go test -count=1 ./internal/realm]
+
   sqlc:
     desc: Regenera internal/adaptadores/pg/sqlc desde queries/ y migrations/ (contenedor)
     cmds:

@@ -13,6 +13,9 @@ const (
 	TipoTasasImpuestoActualizadas  = "pe.sisventas.organizacion.TasasImpuestoActualizadas.v1"
 	TipoModulosEmpresaActualizados = "pe.sisventas.organizacion.ModulosEmpresaActualizados.v1"
 	TipoConfiguracionActualizada   = "pe.sisventas.organizacion.ConfiguracionEmpresaActualizada.v1"
+	TipoUsuarioEmpresaRegistrado   = "pe.sisventas.organizacion.UsuarioEmpresaRegistrado.v1"
+	TipoUsuarioEmpresaActualizado  = "pe.sisventas.organizacion.UsuarioEmpresaActualizado.v1"
+	TipoUsuarioEmpresaDesactivado  = "pe.sisventas.organizacion.UsuarioEmpresaDesactivado.v1"
 )
 
 // Acciones y entidades de la auditoría (ORG-R8).
@@ -23,11 +26,14 @@ const (
 	AccionDesactivar           = "DESACTIVAR"
 	AccionSincronizarDomicilio = "SINCRONIZAR_DOMICILIO"
 	AccionCerrarVigencia       = "CERRAR_VIGENCIA"
+	AccionReenviarInvitacion   = "REENVIAR_INVITACION"
+	AccionRestablecerMfa       = "RESTABLECER_MFA"
 	EntidadEmpresa             = "empresa"
 	EntidadEstablecimiento     = "establecimiento"
 	EntidadTasaImpuesto        = "tasa_impuesto"
 	EntidadModulos             = "modulos"
 	EntidadPreferencias        = "preferencias"
+	EntidadUsuario             = "usuario"
 )
 
 // Mensajes de unicidad (L3); el adaptador pg los usa también cuando el
@@ -169,4 +175,65 @@ func VistaPreferencias(p dominio.Preferencias) PreferenciasVista {
 		ImpresionFormato: p.ImpresionFormato, MfaObligatorioAdmins: p.MfaObligatorioAdmins,
 		MonedaPredeterminada: p.MonedaPredeterminada, Version: p.Version,
 	}
+}
+
+// UsuarioVista: UsuarioEmpresa de contratos (respuesta REST y auditoría).
+type UsuarioVista struct {
+	ID                    string      `json:"id"`
+	Email                 string      `json:"email"`
+	Nombres               string      `json:"nombres"`
+	Apellidos             string      `json:"apellidos"`
+	TipoDocumento         *string     `json:"tipoDocumento"`
+	NumeroDocumento       *string     `json:"numeroDocumento"`
+	Telefono              *string     `json:"telefono"`
+	Roles                 []string    `json:"roles"`
+	TodosEstablecimientos bool        `json:"todosEstablecimientos"`
+	EstablecimientoIDs    []uuid.UUID `json:"establecimientoIds"`
+	Estado                string      `json:"estado"`
+	Version               int         `json:"version"`
+}
+
+// VistaUsuario convierte la entidad.
+func VistaUsuario(u dominio.UsuarioEmpresa) UsuarioVista {
+	return UsuarioVista{
+		ID: u.ID, Email: u.Email, Nombres: u.Nombres, Apellidos: u.Apellidos, TipoDocumento: u.TipoDocumento,
+		NumeroDocumento: u.NumeroDocumento, Telefono: u.Telefono, Roles: noNulo(u.Roles),
+		TodosEstablecimientos: u.Establecimientos.Todos, EstablecimientoIDs: noNulo(u.Establecimientos.IDs),
+		Estado: u.Estado, Version: u.Version,
+	}
+}
+
+// UsuarioCreadoVista: UsuarioCreado de contratos (201 de POST /usuarios).
+type UsuarioCreadoVista struct {
+	UsuarioVista
+	YaRegistradoEnIdp bool `json:"yaRegistradoEnIdp"`
+}
+
+// UsuarioEventoVista: data de los eventos UsuarioEmpresa* (sin email ni
+// documento: datos personales mínimos, decisión de T3).
+type UsuarioEventoVista struct {
+	UsuarioID             string      `json:"usuarioId"`
+	Nombres               string      `json:"nombres"`
+	Apellidos             string      `json:"apellidos"`
+	Roles                 []string    `json:"roles"`
+	TodosEstablecimientos bool        `json:"todosEstablecimientos"`
+	EstablecimientoIDs    []uuid.UUID `json:"establecimientoIds"`
+	Estado                string      `json:"estado"`
+	Version               int         `json:"version"`
+}
+
+// VistaUsuarioEvento convierte la entidad.
+func VistaUsuarioEvento(u dominio.UsuarioEmpresa) UsuarioEventoVista {
+	return UsuarioEventoVista{
+		UsuarioID: u.ID, Nombres: u.Nombres, Apellidos: u.Apellidos, Roles: noNulo(u.Roles),
+		TodosEstablecimientos: u.Establecimientos.Todos, EstablecimientoIDs: noNulo(u.Establecimientos.IDs),
+		Estado: u.Estado, Version: u.Version,
+	}
+}
+
+func noNulo[T any](v []T) []T {
+	if v == nil {
+		return []T{}
+	}
+	return v
 }

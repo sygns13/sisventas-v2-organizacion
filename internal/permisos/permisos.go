@@ -12,6 +12,10 @@ import (
 const (
 	// Configurar: modificar empresa, establecimientos, tasas, módulos y preferencias.
 	Configurar = "organizacion:configurar"
+	// GestionarUsuarios: crear, modificar, activar, desactivar, reenviar la
+	// invitación y restablecer el MFA de los usuarios de la empresa
+	// (empresa-admin no asigna empresa-owner: IDN-R4, en el caso de uso).
+	GestionarUsuarios = "usuarios:gestionar"
 )
 
 //go:embed politica.yaml

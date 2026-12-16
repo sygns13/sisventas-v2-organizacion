@@ -27,6 +27,16 @@ services:
       # JWT del IdP (libs-go/auth, ADR-019): iss = URL pública; JWKS por la red interna (R127)
       SV_IDP_ISSUER: https://auth.${SV_DOMINIO:-sisventas.localhost}/realms/sisventas
       SV_IDP_JWKS_URL: http://keycloak:8080/realms/sisventas/protocol/openid-connect/certs
+      # Admin API del IdP por la red interna (03 design §4): cuenta svc-organizacion (secreto de plataforma/.env)
+      SV_KC_URL: http://keycloak:8080
+      SV_KC_CLIENT_SECRET: ${SV_IDP_CLIENT_ORGANIZACION_SECRET:?falta plataforma/.env}
+      SV_KC_REDIRECT_URI: https://app.${SV_DOMINIO:-sisventas.localhost}/
+      # Vigencia del enlace de invitación (R212; 1h a 720h)
+      SV_KC_INVITACION_VIGENCIA: ${SV_KC_INVITACION_VIGENCIA:-72h}
+      # Correo de aviso (R58): mismo SMTP que el realm (local: Mailpit)
+      SV_SMTP_HOST: ${SV_SMTP_HOST:?falta plataforma/.env}
+      SV_SMTP_PORT: ${SV_SMTP_PORT:?falta plataforma/.env}
+      SV_SMTP_FROM: ${SV_SMTP_FROM:?falta plataforma/.env}
       SV_PG_DSN_APP: postgres://organizacion_app:${SV_PG_ORGANIZACION_APP_PASSWORD:?falta plataforma/.env}@postgres:5432/organizacion?sslmode=disable
       SV_PG_DSN_OWNER: postgres://organizacion_owner:${SV_PG_ORGANIZACION_OWNER_PASSWORD:?}@postgres:5432/organizacion?sslmode=disable
       SV_PG_DSN_RELAY: postgres://organizacion_relay:${SV_PG_ORGANIZACION_RELAY_PASSWORD:?}@postgres:5432/organizacion?sslmode=disable

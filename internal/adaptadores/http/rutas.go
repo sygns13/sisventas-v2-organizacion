@@ -45,6 +45,7 @@ func Rutas(opt Opciones) func(r chi.Router) {
 	}
 	h := handlers{org: opt.Organizacion}
 	configurar := auth.Require(permisos.Configurar)
+	gestionar := auth.Require(permisos.GestionarUsuarios)
 	return func(r chi.Router) {
 		r.Route(Prefijo, func(r chi.Router) {
 			r.Use(opt.Autenticacion, RequiereEmpresa)
@@ -69,6 +70,16 @@ func Rutas(opt Opciones) func(r chi.Router) {
 			})
 			r.With(configurar).Put("/modulos", h.modificarModulos)
 			r.With(configurar).Put("/preferencias", h.modificarPreferencias)
+			// H-ORG-07: sin DELETE (se desactiva); lecturas por GraphQL (T8).
+			r.Route("/usuarios", func(r chi.Router) {
+				r.Use(gestionar)
+				r.With(opt.Idempotencia).Post("/", h.crearUsuario)
+				r.Put("/{id}", h.modificarUsuario)
+				r.Post("/{id}/activar", h.activarUsuario)
+				r.Post("/{id}/desactivar", h.desactivarUsuario)
+				r.Post("/{id}/reenviar-invitacion", h.reenviarInvitacion)
+				r.Post("/{id}/restablecer-mfa", h.restablecerMfa)
+			})
 
 			// En el subrouter de Prefijo, chi atiende NotFound y MethodNotAllowed
 			// después de sus middlewares: una ruta desconocida también exige token.

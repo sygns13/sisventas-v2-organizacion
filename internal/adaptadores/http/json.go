@@ -32,8 +32,9 @@ func (e errPeticion) Error() string { return string(e) }
 // mensajesCampoNoPermitido: campos que el cuerpo no admite con un mensaje
 // propio. Cualquier otro campo desconocido (tenantId, empresaId…) → 422
 // genérico: el tenant sale del token (ORG-R1).
-var mensajesCampoNoPermitido = map[string]string{
-	"ruc": "El RUC no se puede cambiar por esta API.",
+var mensajesCampoNoPermitido = map[string]string{ //nolint:gosec // G101: mensajes de error, no credenciales
+	"ruc":      "El RUC no se puede cambiar por esta API.",
+	"password": "La API no recibe contraseñas: el usuario la fija desde la invitación.",
 }
 
 // leerJSON decodifica el cuerpo en v sin admitir campos desconocidos
@@ -133,6 +134,10 @@ func escribirError(w http.ResponseWriter, r *http.Request, err error) {
 		problem.Write(w, r, problem.BadRequest(string(pet)))
 	case errors.Is(err, dominio.ErrNoEncontrado):
 		problem.Write(w, r, problem.NotFound("Recurso no encontrado."))
+	case errors.Is(err, dominio.ErrRolNoPermitido):
+		problem.Write(w, r, problem.Forbidden("No puede asignar ni gestionar roles de mayor privilegio que los suyos."))
+	case errors.Is(err, dominio.ErrDuplicado):
+		problem.Write(w, r, problem.New(http.StatusConflict, "El email ya es usuario de esta empresa."))
 	case errors.Is(err, dominio.ErrVersion):
 		problem.Write(w, r, problem.New(http.StatusPreconditionFailed,
 			"El recurso cambió desde que lo leyó (If-Match): vuelva a cargarlo."))

@@ -1,0 +1,435 @@
+# Realm sisventas como código (02-identidad T3-T4; design §2, R49). Lo aplica keycloak-config-cli (job kc-config).
+#
+# REGLAS (design §2):
+# - Este archivo es el ÚNICO conjunto del realm y se importa siempre COMPLETO: con el estado remoto de config-cli,
+#   lo que una importación anterior creó y aquí ya no aparece se BORRA.
+# - Sin secretos: valores sensibles o por entorno con $(env:VAR) (sustitución de config-cli), desde plataforma/.env.
+# - Sin usuarios reales: los crea Organización (03) o la migración (T7). Sin organizaciones: las crea Organización (03).
+#   Los datos SINTÉTICOS de prueba (organizaciones A y B, grupos rol-*, usuarios) los siembra pruebas/semilla.js (solo local/CI).
+# - Perfil de usuario: componente declarative-user-profile (la clave userProfile se ignora).
+# - Permisos FGAP v2 de svc-organizacion: NO van aquí (config-cli → 403); paso REST realm-fgap/aplicar.js.
+realm: sisventas
+displayName: SisVentas
+enabled: true
+
+# --- Login y cuentas (H-IDN-01, H-IDN-05; IDN-R5) ---
+loginWithEmailAllowed: true
+registrationEmailAsUsername: true
+duplicateEmailsAllowed: false
+registrationAllowed: false # autoalta = siguiente entregable
+resetPasswordAllowed: true # H-IDN-05
+verifyEmail: true
+rememberMe: false
+editUsernameAllowed: false
+sslRequired: external # HTTPS lo termina Traefik (KC_PROXY_HEADERS=xforwarded)
+
+# --- Organizations = empresas (ADR-005, R46/R54) y permisos finos de administración v2 (FGAP; permisos en T4, R47) ---
+organizationsEnabled: true
+adminPermissionsEnabled: true
+
+# --- Idioma ---
+internationalizationEnabled: true
+supportedLocales: [es]
+defaultLocale: es
+
+# --- Sesiones y tokens (IDN-NF1..NF3; PROPUESTA P-SEG-12, aceptada para T3) ---
+accessTokenLifespan: 600 # 10 min
+ssoSessionIdleTimeout: 7200 # inactividad 2 h
+ssoSessionMaxLifespan: 43200 # máximo 12 h (un turno de caja)
+revokeRefreshToken: true # rotación en cada uso
+refreshTokenMaxReuse: 0 # reuso de un refresh ya rotado → sesión invalidada
+
+# --- Política de contraseña (IDN-NF6): mínimo 10, distinta del email, historial de 3; hash por defecto del IdP ---
+passwordPolicy: "length(10) and notEmail(undefined) and notUsername(undefined) and passwordHistory(3)"
+
+# --- Fuerza bruta (H-IDN-06; 5 intentos en 15 min, espera progresiva; PROPUESTA aceptada para T3) ---
+bruteForceProtected: true
+permanentLockout: false
+failureFactor: 5 # fallos antes del bloqueo
+maxDeltaTimeSeconds: 900 # ventana en la que se cuentan los fallos (15 min)
+waitIncrementSeconds: 60 # primer bloqueo; crece con cada nuevo bloqueo
+maxFailureWaitSeconds: 900 # tope de la espera
+quickLoginCheckMilliSeconds: 1000
+minimumQuickLoginWaitSeconds: 60
+
+# --- MFA TOTP (H-IDN-09, R16): aplicación autenticadora estándar ---
+otpPolicyType: totp
+otpPolicyAlgorithm: HmacSHA1
+otpPolicyDigits: 6
+otpPolicyPeriod: 30
+otpPolicyLookAheadWindow: 1
+
+# --- Correo (H-IDN-05). Local: Mailpit; producción: se configura en el despliegue (01 T10, R157; RUNBOOK §6) ---
+smtpServer:
+  host: $(env:SV_SMTP_HOST)
+  port: $(env:SV_SMTP_PORT)
+  from: $(env:SV_SMTP_FROM)
+  fromDisplayName: SisVentas
+  ssl: "false"
+  starttls: "false"
+  auth: "false"
+
+# --- Auditoría (IDN-NF7): eventos de login y de administración → logs JSON del contenedor (jboss-logging) ---
+eventsEnabled: true
+eventsListeners: [jboss-logging]
+eventsExpiration: 2592000 # 30 días en la BD
+adminEventsEnabled: true
+adminEventsDetailsEnabled: false # sin cuerpos de petición (pueden llevar credenciales)
+
+# --- Roles (requirements §5.1, R15; R54) ---
+# - platform-admin (realm): sin empresa (L2); TOTP siempre (flujo browser-sv). Sale en el claim roles.
+# - Roles de empresa = roles del cliente sisventas-api. NO se asignan directo al usuario: los da la membresía a los grupos
+#   rol-<rol> de cada organización (roles por empresa, R54) y salen en el claim tenant.
+# - Roles por defecto: sin offline_access ni uma_authorization; solo los de account que pide la Account API
+#   (view-profile: lista de empresas del SPA, H-IDN-10) y la Account Console (manage-account: configurar TOTP, H-IDN-09).
+roles:
+  realm:
+    - name: platform-admin
+      description: Usuario de plataforma, sin empresa (L2)
+    - name: default-roles-sisventas
+      description: ${role_default-roles}
+      composite: true
+      composites:
+        client:
+          account: [view-profile, manage-account]
+  client:
+    sisventas-api:
+      - { name: empresa-owner, description: Dueño de la empresa (ex tipo_users 5) }
+      - { name: empresa-admin, description: Administrador de la empresa (ex 6) }
+      - { name: vendedor, description: Vendedor (ex 7) }
+      - { name: cajero, description: Cajero (ex 8) }
+      - { name: almacenero, description: Almacenero (ex 9) }
+      - { name: reportes-lectura, description: Vista de reportes (ex 10) }
+
+# --- Clientes (design §2; H-IDN-01, H-IDN-07) ---
+# fullScopeAllowed=false en todos (deprecado en 26.8): cada cliente solo recibe los roles de sus scope mappings (abajo).
+# Secretos de los confidenciales: SV_IDP_CLIENT_<SVC>_SECRET de plataforma/.env (nunca versionados). svc-pronostico: diferido (R22).
+# Cuentas de servicio: token con aud=sisventas-api, azp=svc-*, sin tenant ni roles; los permisos de cada una los define la
+# spec que la consume (por azp).
+clients:
+  - clientId: sisventas-api
+    name: SisVentas API
+    description: Audiencia de la API y dueño de los roles de empresa; sin login
+    enabled: true
+    bearerOnly: true
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    fullScopeAllowed: false
+    protocol: openid-connect
+  - clientId: sisventas-spa
+    name: SisVentas
+    description: SPA (14-frontend). Público, Authorization Code + PKCE S256
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    protocol: openid-connect
+    rootUrl: https://app.$(env:SV_DOMINIO)
+    baseUrl: /
+    redirectUris: ["https://app.$(env:SV_DOMINIO)/*"]
+    webOrigins: ["https://app.$(env:SV_DOMINIO)"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://app.$(env:SV_DOMINIO)/*
+      oauth2.device.authorization.grant.enabled: "false"
+      oidc.ciba.grant.enabled: "false"
+    # sv-tenant es POR DEFECTO (pedirlo junto a organization:<tenant_id> → invalid_scope, a2). roles: aud account (Account API)
+    defaultClientScopes: [acr, basic, profile, email, roles, web-origins, sv-aud, sv-roles, sv-tenant]
+    optionalClientScopes: [organization]
+  - clientId: svc-organizacion
+    name: svc-organizacion
+    description: Organización (03) administra usuarios, organizaciones y grupos (Admin API; FGAP v2 en realm-fgap/, R47)
+    enabled: true
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:SV_IDP_CLIENT_ORGANIZACION_SECRET)
+    protocol: openid-connect
+    # kc-admin-api: obligatorio para que una cuenta de servicio use la Admin API con FGAP v2 (spike b)
+    defaultClientScopes: [basic, service_account, sv-aud, kc-admin-api]
+    optionalClientScopes: []
+  - clientId: svc-facturacion
+    name: svc-facturacion
+    description: Facturación (11), batch sin usuario
+    enabled: true
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:SV_IDP_CLIENT_FACTURACION_SECRET)
+    protocol: openid-connect
+    defaultClientScopes: [basic, service_account, sv-aud]
+    optionalClientScopes: []
+  - clientId: svc-reportes
+    name: svc-reportes
+    description: Reportes (12)
+    enabled: true
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:SV_IDP_CLIENT_REPORTES_SECRET)
+    protocol: openid-connect
+    defaultClientScopes: [basic, service_account, sv-aud]
+    optionalClientScopes: []
+  - clientId: svc-migracion
+    name: svc-migracion
+    # Solo local (R18: en producción no se migra nada). SV_IDP_MIGRACION_HABILITADO=true solo en plataforma/.env local;
+    # el compose usa false si falta. Permisos FGAP v2 en realm-fgap/ (pol-svc-migracion, R147)
+    description: Carga de usuarios de prueba (02 T7, ADR-017). Solo local
+    enabled: $(env:SV_IDP_MIGRACION_HABILITADO)
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:SV_IDP_CLIENT_MIGRACION_SECRET)
+    protocol: openid-connect
+    defaultClientScopes: [basic, service_account, sv-aud, kc-admin-api]
+    optionalClientScopes: []
+  - clientId: svc-ventas
+    name: svc-ventas
+    description: Ventas (09) → MotorPrecios (06). PROPUESTA
+    enabled: true
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:SV_IDP_CLIENT_VENTAS_SECRET)
+    protocol: openid-connect
+    defaultClientScopes: [basic, service_account, sv-aud]
+    optionalClientScopes: []
+  - clientId: svc-compras
+    name: svc-compras
+    description: Compras (08) → MotorPrecios (06). PROPUESTA
+    enabled: true
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:SV_IDP_CLIENT_COMPRAS_SECRET)
+    protocol: openid-connect
+    defaultClientScopes: [basic, service_account, sv-aud]
+    optionalClientScopes: []
+
+# --- Client scopes y mappers (design §2: tenant, roles, aud; R46, R54) ---
+clientScopes:
+  # aud: agrega sisventas-api (libs-go/auth exige que aud LA CONTENGA)
+  - name: sv-aud
+    description: aud = sisventas-api
+    protocol: openid-connect
+    attributes: { include.in.token.scope: "false", display.on.consent.screen: "false" }
+    protocolMappers:
+      - name: aud-sisventas-api
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.client.audience: sisventas-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+  # roles: SOLO roles de realm (platform-admin). Los de empresa van por empresa en tenant (R54)
+  - name: sv-roles
+    description: Claim roles = roles de realm
+    protocol: openid-connect
+    attributes: { include.in.token.scope: "false", display.on.consent.screen: "false" }
+    protocolMappers:
+      - name: roles-realm
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-realm-role-mapper
+        config:
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+  # tenant (por defecto): membresía de organización (alias = tenant_id) + roles por empresa de los grupos de organización
+  # (el mapper de grupos no tiene claim propio: se anida en el de membresía). Una empresa → sale directo; varias → vacío
+  # hasta elegir con organization:<tenant_id> (H-IDN-10)
+  - name: sv-tenant
+    description: Claim tenant = {tenant_id {resource_access, groups}}
+    protocol: openid-connect
+    attributes: { include.in.token.scope: "false", display.on.consent.screen: "false" }
+    protocolMappers:
+      - name: tenant
+        protocol: openid-connect
+        protocolMapper: oidc-organization-membership-mapper
+        config:
+          claim.name: tenant
+          jsonType.label: JSON
+          multivalued: "false"
+          addOrganizationId: "false"
+          addOrganizationAttributes: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+      - name: tenant-roles
+        protocol: openid-connect
+        protocolMapper: oidc-organization-group-membership-mapper
+        config:
+          addGroupRoleMappings: "true"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+  # Scope NATIVO organization: permite pedir organization:<tenant_id>. Su mapper escribe el MISMO claim tenant (sin mapper
+  # → invalid_scope; con el claim nativo "organization", los roles se anidaban allí y tenant desaparecía; a2)
+  - name: organization
+    description: Additional claims about the organization a subject belongs to
+    protocol: openid-connect
+    attributes: { include.in.token.scope: "true", display.on.consent.screen: "false" }
+    protocolMappers:
+      - name: organization
+        protocol: openid-connect
+        protocolMapper: oidc-organization-membership-mapper
+        config:
+          claim.name: tenant
+          jsonType.label: JSON
+          multivalued: "false"
+          addOrganizationId: "false"
+          addOrganizationAttributes: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+
+# --- Scope mappings (fullScopeAllowed=false): qué roles puede llevar el token de cada cliente ---
+# sisventas-spa: platform-admin (claim roles), roles de sisventas-api (anidados en tenant) y account/view-profile (Account API).
+# Los clientes svc-* no llevan roles.
+scopeMappings:
+  - client: sisventas-spa
+    roles: [platform-admin]
+clientScopeMappings:
+  sisventas-api:
+    - client: sisventas-spa
+      roles: [empresa-owner, empresa-admin, vendedor, cajero, almacenero, reportes-lectura]
+  account:
+    - client: sisventas-spa
+      roles: [view-profile]
+  # svc-migracion (T7): la Admin API lee los roles query-* del TOKEN (con fullScopeAllowed=false no salen sin este mapping).
+  # query-clients: buscar sisventas-api por clientId (ver el cliente y sus roles lo da perm-svc-cliente-api, R147)
+  realm-management:
+    - client: svc-migracion
+      roles: [query-users, query-groups, query-organizations, query-clients, view-users, view-organizations]
+    # svc-organizacion (03 T6): view-users y view-organizations para buscar por email (R58), hallar la organización y,
+    # en T7, listar miembros (reconciliador). No suman permisos: FGAP ya le da view sobre todo el tipo (R205)
+    - client: svc-organizacion
+      roles: [query-users, query-groups, query-organizations, view-users, view-organizations]
+
+# --- Cuenta de servicio de svc-organizacion: roles query-* de realm-management (acceso base a las búsquedas) y view-*
+# (los listados filtrados por FGAP salen vacíos, spike b; R205); modificar lo dan los permisos FGAP v2 de realm-fgap/, R47 ---
+users:
+  - username: service-account-svc-organizacion
+    enabled: true
+    serviceAccountClientId: svc-organizacion
+    clientRoles:
+      realm-management: [query-users, query-groups, query-organizations, view-users, view-organizations]
+  # svc-migracion (02 T7): igual que svc-organizacion; los permisos FGAP v2 en realm-fgap/ (R147)
+  - username: service-account-svc-migracion
+    enabled: true
+    serviceAccountClientId: svc-migracion
+    clientRoles:
+      realm-management: [query-users, query-groups, query-organizations, query-clients, view-users, view-organizations]
+
+# --- Flujo de navegador (H-IDN-09, H-IDN-10; design §2, R48, R55) ---
+browserFlow: browser-sv
+authenticationFlows:
+  - alias: browser-sv
+    description: Cookie SSO | paso Organization (identity-first condicional) | formulario + TOTP condicional
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - { authenticator: auth-cookie, requirement: ALTERNATIVE, priority: 10, autheticatorFlow: false }
+      # Paso Organization (como el flujo browser nativo de KC 26): sin él, prompt=none con organization:<tenant_id>
+      # da login_required (spike a2). Efecto visible: login en dos pasos, email y luego contraseña (R55)
+      - { flowAlias: browser-sv-org, requirement: ALTERNATIVE, priority: 15, autheticatorFlow: true }
+      - { flowAlias: browser-sv-forms, requirement: ALTERNATIVE, priority: 20, autheticatorFlow: true }
+  - alias: browser-sv-org
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - { flowAlias: browser-sv-org-cond, requirement: CONDITIONAL, priority: 10, autheticatorFlow: true }
+  - alias: browser-sv-org-cond
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - { authenticator: conditional-user-configured, requirement: REQUIRED, priority: 10, autheticatorFlow: false }
+      - { authenticator: organization, requirement: ALTERNATIVE, priority: 20, autheticatorFlow: false }
+  - alias: browser-sv-forms
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - { authenticator: auth-username-password-form, requirement: REQUIRED, priority: 10, autheticatorFlow: false }
+      - { flowAlias: mfa-plataforma, requirement: CONDITIONAL, priority: 20, autheticatorFlow: true }
+      - { flowAlias: mfa-empresa, requirement: CONDITIONAL, priority: 30, autheticatorFlow: true }
+      - { flowAlias: mfa-opcional, requirement: CONDITIONAL, priority: 40, autheticatorFlow: true }
+  # platform-admin: TOTP siempre (si no lo tiene, KC pide configurarlo)
+  - alias: mfa-plataforma
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - { authenticator: conditional-user-role, authenticatorConfig: cond-platform-admin, requirement: REQUIRED, priority: 10, autheticatorFlow: false }
+      - { authenticator: conditional-credential, authenticatorConfig: cond-sin-otp-plataforma, requirement: REQUIRED, priority: 20, autheticatorFlow: false }
+      - { authenticator: auth-otp-form, requirement: REQUIRED, priority: 30, autheticatorFlow: false }
+  # Empresa: SOLO por el atributo mfa_requerido (conditional-user-role no ve los roles de grupos de organización, a2).
+  # Organización (03) pone mfa_requerido=true si el usuario es owner/admin en alguna empresa con MFA activo (R48)
+  - alias: mfa-empresa
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - { authenticator: conditional-user-attribute, authenticatorConfig: cond-mfa-empresa, requirement: REQUIRED, priority: 10, autheticatorFlow: false }
+      - { authenticator: conditional-credential, authenticatorConfig: cond-sin-otp-empresa, requirement: REQUIRED, priority: 20, autheticatorFlow: false }
+      - { authenticator: auth-otp-form, requirement: REQUIRED, priority: 30, autheticatorFlow: false }
+  # Resto: TOTP ofrecido a todos (Account Console); se pide solo si el usuario lo configuró
+  - alias: mfa-opcional
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - { authenticator: conditional-user-configured, requirement: REQUIRED, priority: 10, autheticatorFlow: false }
+      - { authenticator: conditional-credential, authenticatorConfig: cond-sin-otp-opcional, requirement: REQUIRED, priority: 20, autheticatorFlow: false }
+      - { authenticator: auth-otp-form, requirement: REQUIRED, priority: 30, autheticatorFlow: false }
+
+# conditional-credential (included=false): el subflujo solo corre si el OTP aún no se usó en este login (no pedirlo dos veces)
+authenticatorConfig:
+  - { alias: cond-platform-admin, config: { condUserRole: platform-admin, negate: "false" } }
+  - { alias: cond-mfa-empresa, config: { attribute_name: mfa_requerido, attribute_expected_value: "true", include_group_attributes: "false", not: "false", regex: "false" } }
+  - { alias: cond-sin-otp-plataforma, config: { credentials: otp, included: "false" } }
+  - { alias: cond-sin-otp-empresa, config: { credentials: otp, included: "false" } }
+  - { alias: cond-sin-otp-opcional, config: { credentials: otp, included: "false" } }
+
+# --- Perfil de usuario declarativo (KC 26 descarta sin aviso los atributos no declarados) ---
+# legacy_user_id y username_legado (T7, informativo), creado_por_op (03, compensación) y mfa_requerido (03, R48): visibles y editables SOLO por admin.
+components:
+  org.keycloak.userprofile.UserProfileProvider:
+    - providerId: declarative-user-profile
+      subComponents: {}
+      config:
+        kc.user.profile.config:
+          - '{"attributes":[{"name":"username","displayName":"${username}","validations":{"length":{"min":3,"max":255},"username-prohibited-characters":{},"up-username-not-idn-homograph":{}},"permissions":{"view":["admin","user"],"edit":["admin","user"]},"multivalued":false},{"name":"email","displayName":"${email}","validations":{"email":{},"length":{"max":255}},"required":{"roles":["user"]},"permissions":{"view":["admin","user"],"edit":["admin","user"]},"multivalued":false},{"name":"firstName","displayName":"${firstName}","validations":{"length":{"max":255},"person-name-prohibited-characters":{}},"required":{"roles":["user"]},"permissions":{"view":["admin","user"],"edit":["admin","user"]},"multivalued":false},{"name":"lastName","displayName":"${lastName}","validations":{"length":{"max":255},"person-name-prohibited-characters":{}},"required":{"roles":["user"]},"permissions":{"view":["admin","user"],"edit":["admin","user"]},"multivalued":false},{"name":"legacy_user_id","displayName":"legacy_user_id","validations":{"length":{"max":20}},"permissions":{"view":["admin"],"edit":["admin"]},"multivalued":false},{"name":"creado_por_op","displayName":"creado_por_op","validations":{"length":{"max":64}},"permissions":{"view":["admin"],"edit":["admin"]},"multivalued":false},{"name":"username_legado","displayName":"username_legado","validations":{"length":{"max":255}},"permissions":{"view":["admin"],"edit":["admin"]},"multivalued":false},{"name":"mfa_requerido","displayName":"mfa_requerido","validations":{"options":{"options":["true","false"]}},"permissions":{"view":["admin"],"edit":["admin"]},"multivalued":false}],"groups":[{"name":"user-metadata","displayHeader":"User metadata","displayDescription":"Attributes, which refer to user metadata"}]}'
