@@ -65,6 +65,7 @@ func (t *txPG) EmpresaParaActualizar(ctx context.Context, id uuid.UUID) (dominio
 		ID: f.ID, RUC: f.Ruc, RazonSocial: f.RazonSocial, NombreComercial: deTexto(f.NombreComercial),
 		DireccionFiscal: f.DireccionFiscal, Ubigeo: f.Ubigeo, Telefono: deTexto(f.Telefono),
 		Email: deTexto(f.Email), Estado: f.Estado, Version: int(f.Version),
+		VersionTasas: int(f.VersionTasas), VersionModulos: int(f.VersionModulos),
 	}, nil
 }
 

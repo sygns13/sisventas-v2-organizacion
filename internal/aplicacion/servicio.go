@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,18 +17,33 @@ import (
 // el adaptador va después de la autenticación).
 var ErrSinTenant = errors.New("aplicacion: contexto sin tenant")
 
-// Servicio implementa los casos de uso de empresa y establecimientos
-// (H-ORG-01, H-ORG-03). El tenant sale siempre del contexto (token, ORG-R1);
-// actor es el sub del token (auditoría).
+// Servicio implementa los casos de uso de Organización (H-ORG-01, H-ORG-03
+// a H-ORG-06). El tenant sale siempre del contexto (token, ORG-R1); actor es
+// el sub del token (auditoría).
 type Servicio struct {
 	repo    Repositorio
+	idp     IdentidadPort
 	nuevoID func() (uuid.UUID, error)
+	ahora   func() time.Time
 }
 
+// Opcion configura el servicio.
+type Opcion func(*Servicio)
+
+// ConReloj fija el reloj (pruebas): "hoy" es su fecha en America/Lima.
+func ConReloj(ahora func() time.Time) Opcion { return func(s *Servicio) { s.ahora = ahora } }
+
 // NuevoServicio crea el servicio.
-func NuevoServicio(repo Repositorio) *Servicio {
-	return &Servicio{repo: repo, nuevoID: uuid.NewV7}
+func NuevoServicio(repo Repositorio, idp IdentidadPort, opts ...Opcion) *Servicio {
+	s := &Servicio{repo: repo, idp: idp, nuevoID: uuid.NewV7, ahora: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
+
+// hoy: fecha de negocio en America/Lima (ADR-012).
+func (s *Servicio) hoy() time.Time { return dominio.HoyLima(s.ahora()) }
 
 func tenantDe(ctx context.Context) (uuid.UUID, error) {
 	id, ok := tenant.From(ctx)

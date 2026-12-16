@@ -390,6 +390,51 @@ func TestRestricciones(t *testing.T) {
 	}
 }
 
+// mfa_requerido (00003, R54): la app la ejecuta y ve el resultado entre
+// empresas (SECURITY DEFINER) sin poder leer las filas de otro tenant; solo
+// la app tiene EXECUTE. Las versiones por tenant arrancan en 1 (R191).
+func TestMfaRequerido_FuncionEntreEmpresas(t *testing.T) {
+	e := nuevoEntorno(t)
+	tA, tB := testkit.TenantA, testkit.TenantB
+	e.sembrar(t, tA, tB)
+	ctx := t.Context()
+	for _, s := range []string{
+		fmt.Sprintf(`INSERT INTO usuarios_empresa (id, tenant_id, email, nombres, apellidos, roles, estado)
+		             VALUES ('admin-b', '%s', 'admin-b@empresa.pe', 'Ana', 'Ruiz', ARRAY['empresa-admin'], 'ACTIVO')`, tB),
+		fmt.Sprintf(`UPDATE preferencias_empresa SET mfa_obligatorio_admins = false WHERE tenant_id = '%s'`, tA),
+	} {
+		if _, err := e.plat.Exec(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, vendedorA := ids(tA)
+	err := e.enTenant(ctx, tA, func(tx pgx.Tx) error {
+		var adminB, vendedor, nadie bool
+		if err := tx.QueryRow(ctx, `SELECT mfa_requerido('admin-b'), mfa_requerido($1), mfa_requerido('nadie')`, vendedorA).
+			Scan(&adminB, &vendedor, &nadie); err != nil {
+			return err
+		}
+		if !adminB || vendedor || nadie {
+			t.Errorf("admin-b=%v vendedor=%v nadie=%v", adminB, vendedor, nadie)
+		}
+		var visibles int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM usuarios_empresa WHERE id = 'admin-b'`).Scan(&visibles); err != nil || visibles != 0 {
+			t.Errorf("la app ve %d filas de otro tenant (%v)", visibles, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.plat.Exec(ctx, `SELECT mfa_requerido('admin-b')`); !datos.EsCodigo(err, datos.CodigoSinPrivilegio) {
+		t.Fatalf("plataforma ejecuta la función: %v", err)
+	}
+	var vt, vm int
+	if err := e.plat.QueryRow(ctx, `SELECT version_tasas, version_modulos FROM empresas WHERE id = $1`, tA).Scan(&vt, &vm); err != nil || vt != 1 || vm != 1 {
+		t.Fatalf("versiones iniciales %d %d %v", vt, vm, err)
+	}
+}
+
 // Las migraciones del servicio bajan hasta 0 y vuelven a subir (desarrollo),
 // sin tocar las de plataforma.
 func TestMigraciones_Reversibles(t *testing.T) {

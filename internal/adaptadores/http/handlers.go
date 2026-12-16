@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,6 +20,11 @@ type Organizacion interface {
 	CrearEstablecimiento(ctx context.Context, actor string, d dominio.DatosEstablecimiento) (dominio.Establecimiento, error)
 	ModificarEstablecimiento(ctx context.Context, actor string, id uuid.UUID, version int, d dominio.DatosEstablecimiento) (dominio.Establecimiento, error)
 	CambiarEstadoEstablecimiento(ctx context.Context, actor string, id uuid.UUID, activo bool) error
+	RegistrarTasa(ctx context.Context, actor string, d dominio.DatosTasa) (dominio.TasaImpuesto, error)
+	ModificarTasa(ctx context.Context, actor string, id uuid.UUID, version int, d dominio.DatosTasa) (dominio.TasaImpuesto, error)
+	CerrarVigenciaTasa(ctx context.Context, actor string, id uuid.UUID, version int, hasta time.Time) (dominio.TasaImpuesto, error)
+	ModificarModulos(ctx context.Context, actor string, version int, e dominio.EstadoModulos) (dominio.Modulos, error)
+	ModificarPreferencias(ctx context.Context, actor string, version int, d dominio.DatosPreferencias) (dominio.Preferencias, error)
 }
 
 type handlers struct {

@@ -63,6 +63,8 @@ type Empresa struct {
 	ActualizadoEn   time.Time
 	CreadoPor       pgtype.Text
 	ActualizadoPor  pgtype.Text
+	VersionTasas    int32
+	VersionModulos  int32
 }
 
 type Establecimiento struct {

@@ -54,7 +54,7 @@ func (q *Queries) ActualizarEmpresa(ctx context.Context, arg ActualizarEmpresaPa
 const empresaParaActualizar = `-- name: EmpresaParaActualizar :one
 
 SELECT id, ruc, razon_social, nombre_comercial, direccion_fiscal, ubigeo, telefono,
-       email, estado, version
+       email, estado, version, version_tasas, version_modulos
   FROM empresas
  WHERE id = $1
    FOR UPDATE
@@ -71,6 +71,8 @@ type EmpresaParaActualizarRow struct {
 	Email           pgtype.Text
 	Estado          string
 	Version         int32
+	VersionTasas    int32
+	VersionModulos  int32
 }
 
 // Empresa del tenant (H-ORG-01). RLS deja ver solo la fila del tenant; el id
@@ -91,6 +93,8 @@ func (q *Queries) EmpresaParaActualizar(ctx context.Context, id uuid.UUID) (Empr
 		&i.Email,
 		&i.Estado,
 		&i.Version,
+		&i.VersionTasas,
+		&i.VersionModulos,
 	)
 	return i, err
 }

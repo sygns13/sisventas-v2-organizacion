@@ -32,6 +32,7 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/obs"
 
 	httpapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/http"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/pg"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/permisos"
@@ -123,7 +124,9 @@ func run() error {
 	srv := httpx.NewServer(cfg.HTTP, httpapi.Rutas(httpapi.Opciones{
 		Autenticacion: auth.HTTPMiddleware(verificador),
 		Idempotencia:  idem.Middleware(poolApp, idem.Opciones{}),
-		Organizacion:  aplicacion.NuevoServicio(pg.NuevoRepositorio(poolApp)),
+		// IdP: doble en memoria hasta el adaptador de Keycloak (T6); sin usuarios
+		// en usuarios_empresa no hay a quién recalcular mfa_requerido.
+		Organizacion: aplicacion.NuevoServicio(pg.NuevoRepositorio(poolApp), identidad.NuevaMemoria()),
 	}))
 
 	g, gctx := errgroup.WithContext(ctx)

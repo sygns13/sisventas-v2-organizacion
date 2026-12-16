@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -32,6 +33,10 @@ type falso struct {
 	activo   *bool
 	cambio   dominio.CambioEmpresa
 	datos    dominio.DatosEstablecimiento
+	tasa     dominio.DatosTasa
+	hasta    time.Time
+	modulos  dominio.EstadoModulos
+	prefs    dominio.DatosPreferencias
 	llamadas int
 }
 
@@ -66,6 +71,40 @@ func (f *falso) CambiarEstadoEstablecimiento(ctx context.Context, actor string, 
 	f.registrar(ctx, actor)
 	f.id, f.activo = id, &activo
 	return f.err
+}
+
+func (f *falso) RegistrarTasa(ctx context.Context, actor string, d dominio.DatosTasa) (dominio.TasaImpuesto, error) {
+	f.registrar(ctx, actor)
+	f.tasa = d
+	p, _ := dominio.ParsePorcentaje(d.Porcentaje)
+	return dominio.TasaImpuesto{ID: uuid.MustParse("01938f00-0000-7000-8000-0000000b0003"), CodigoTributo: d.CodigoTributo,
+		Nombre: d.Nombre, Porcentaje: p, VigenteDesde: d.VigenteDesde, VigenteHasta: d.VigenteHasta,
+		Predeterminada: d.Predeterminada, Version: 1}, f.err
+}
+
+func (f *falso) ModificarTasa(ctx context.Context, actor string, id uuid.UUID, version int, d dominio.DatosTasa) (dominio.TasaImpuesto, error) {
+	f.registrar(ctx, actor)
+	f.id, f.version, f.tasa = id, version, d
+	return dominio.TasaImpuesto{ID: id, VigenteDesde: d.VigenteDesde, Porcentaje: 1800, Version: version + 1}, f.err
+}
+
+func (f *falso) CerrarVigenciaTasa(ctx context.Context, actor string, id uuid.UUID, version int, hasta time.Time) (dominio.TasaImpuesto, error) {
+	f.registrar(ctx, actor)
+	f.id, f.version, f.hasta = id, version, hasta
+	return dominio.TasaImpuesto{ID: id, VigenteDesde: dominio.Fecha(2020, 1, 1), VigenteHasta: &hasta, Porcentaje: 1800,
+		Version: version + 1}, f.err
+}
+
+func (f *falso) ModificarModulos(ctx context.Context, actor string, version int, e dominio.EstadoModulos) (dominio.Modulos, error) {
+	f.registrar(ctx, actor)
+	f.version, f.modulos = version, e
+	return dominio.Modulos{EstadoModulos: e, Version: version + 1}, f.err
+}
+
+func (f *falso) ModificarPreferencias(ctx context.Context, actor string, version int, d dominio.DatosPreferencias) (dominio.Preferencias, error) {
+	f.registrar(ctx, actor)
+	f.version, f.prefs = version, d
+	return dominio.Preferencias{DatosPreferencias: d, Version: version + 1}, f.err
 }
 
 type prueba struct {
@@ -184,6 +223,11 @@ func TestRutas_PermisoConfigurar(t *testing.T) {
 		{http.MethodPut, "/establecimientos/" + id},
 		{http.MethodPost, "/establecimientos/" + id + "/activar"},
 		{http.MethodPost, "/establecimientos/" + id + "/desactivar"},
+		{http.MethodPost, "/tasas-impuesto"},
+		{http.MethodPut, "/tasas-impuesto/" + id},
+		{http.MethodPost, "/tasas-impuesto/" + id + "/cerrar-vigencia"},
+		{http.MethodPut, "/modulos"},
+		{http.MethodPut, "/preferencias"},
 	} {
 		if rec := p.llamar(t, c.metodo, c.ruta, vendedor, empresaOK, map[string]string{"If-Match": `"1"`}); rec.Code != http.StatusForbidden {
 			t.Errorf("%s %s: estado %d, se esperaba 403", c.metodo, c.ruta, rec.Code)

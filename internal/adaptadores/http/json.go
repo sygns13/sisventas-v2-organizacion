@@ -16,6 +16,7 @@ import (
 
 	"github.com/sygns13/sisventas-v2-libs-go/problem"
 
+	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/dominio"
 )
 
@@ -135,6 +136,12 @@ func escribirError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, dominio.ErrVersion):
 		problem.Write(w, r, problem.New(http.StatusPreconditionFailed,
 			"El recurso cambió desde que lo leyó (If-Match): vuelva a cargarlo."))
+	case errors.Is(err, aplicacion.ErrIdentidad):
+		// Nada quedó guardado (la tx se deshizo): reintentar es seguro.
+		slog.WarnContext(r.Context(), "IdP no disponible", slog.Any("error", err))
+		w.Header().Set("Retry-After", "5")
+		problem.Write(w, r, problem.New(http.StatusServiceUnavailable,
+			"El proveedor de identidad no está disponible; no se guardó el cambio. Intente de nuevo."))
 	case errors.As(err, &prob):
 		problem.Write(w, r, prob)
 	default:
