@@ -19,6 +19,7 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/testkit"
 
 	httpapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/http"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/dominio"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/permisos"
 )
@@ -38,6 +39,14 @@ type falso struct {
 	modulos  dominio.EstadoModulos
 	prefs    dominio.DatosPreferencias
 	llamadas int
+
+	// usuarios (usuarios_test.go)
+	actorU  aplicacion.Actor
+	idU     string
+	nuevo   dominio.UsuarioNuevo
+	datosU  dominio.DatosUsuario
+	accion  string
+	yaEnIdP bool
 }
 
 func (f *falso) registrar(ctx context.Context, actor string) {

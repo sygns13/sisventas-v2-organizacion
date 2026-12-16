@@ -25,6 +25,12 @@ type Organizacion interface {
 	CerrarVigenciaTasa(ctx context.Context, actor string, id uuid.UUID, version int, hasta time.Time) (dominio.TasaImpuesto, error)
 	ModificarModulos(ctx context.Context, actor string, version int, e dominio.EstadoModulos) (dominio.Modulos, error)
 	ModificarPreferencias(ctx context.Context, actor string, version int, d dominio.DatosPreferencias) (dominio.Preferencias, error)
+	CrearUsuario(ctx context.Context, actor aplicacion.Actor, n dominio.UsuarioNuevo) (aplicacion.UsuarioCreado, error)
+	ModificarUsuario(ctx context.Context, actor aplicacion.Actor, id string, version int, d dominio.DatosUsuario) (dominio.UsuarioEmpresa, error)
+	ActivarUsuario(ctx context.Context, actor aplicacion.Actor, id string) error
+	DesactivarUsuario(ctx context.Context, actor aplicacion.Actor, id string) error
+	ReenviarInvitacion(ctx context.Context, actor aplicacion.Actor, id string) error
+	RestablecerMfa(ctx context.Context, actor aplicacion.Actor, id string) error
 }
 
 type handlers struct {

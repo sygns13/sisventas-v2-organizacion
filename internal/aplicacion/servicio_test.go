@@ -34,6 +34,8 @@ type memoria struct {
 	admins  []string              // owner/admin de la empresa
 	mfaOtra map[string]bool       // owner/admin en otra empresa con MFA (R54)
 	falloBD error                 // si no es nil, InsertarTasa/GuardarTasa fallan (restricción de la BD)
+
+	usuarios map[string]dominio.UsuarioEmpresa // usuarios_test.go
 }
 
 func nuevaMemoria(tid uuid.UUID) *memoria {
@@ -41,9 +43,10 @@ func nuevaMemoria(tid uuid.UUID) *memoria {
 		tid: tid,
 		empresa: &dominio.Empresa{ID: tid, RUC: "20123456789", RazonSocial: "Andina", DireccionFiscal: "Av. Fiscal 1",
 			Ubigeo: "020101", Estado: dominio.EmpresaActiva, Version: 1, VersionTasas: 1, VersionModulos: 1},
-		ests:    map[uuid.UUID]dominio.Establecimiento{},
-		tasas:   map[uuid.UUID]dominio.TasaImpuesto{},
-		mfaOtra: map[string]bool{},
+		ests:     map[uuid.UUID]dominio.Establecimiento{},
+		tasas:    map[uuid.UUID]dominio.TasaImpuesto{},
+		mfaOtra:  map[string]bool{},
+		usuarios: map[string]dominio.UsuarioEmpresa{},
 	}
 }
 
@@ -58,8 +61,9 @@ func (m *memoria) EnTx(ctx context.Context, fn func(tx aplicacion.Tx) error) err
 		prefs = new(*m.prefs)
 	}
 	aud, evs := len(m.auditoria), len(m.eventos)
+	usrs := maps.Clone(m.usuarios)
 	if err := fn(m); err != nil {
-		*m.empresa, m.ests, m.tasas, m.modulos, m.prefs = emp, ests, tasas, mods, prefs
+		*m.empresa, m.ests, m.tasas, m.modulos, m.prefs, m.usuarios = emp, ests, tasas, mods, prefs, usrs
 		m.auditoria, m.eventos = m.auditoria[:aud], m.eventos[:evs]
 		return err
 	}
@@ -131,7 +135,8 @@ func (m *memoria) AdministradoresEmpresa(context.Context) ([]string, error) { re
 // tx) y las de otras empresas (mfaOtra).
 func (m *memoria) MfaRequerido(ctx context.Context, u string) (bool, error) {
 	p, _ := m.Preferencias(ctx)
-	return (slices.Contains(m.admins, u) && p.MfaObligatorioAdmins) || m.mfaOtra[u], nil
+	admin := slices.Contains(m.admins, u) || dominio.EsAdministrador(m.usuarios[u].Roles)
+	return (admin && p.MfaObligatorioAdmins) || m.mfaOtra[u], nil
 }
 
 func (m *memoria) EmpresaParaActualizar(_ context.Context, id uuid.UUID) (dominio.Empresa, error) {

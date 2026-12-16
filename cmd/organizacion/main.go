@@ -1,6 +1,7 @@
 // Servicio organizacion (generado desde plataforma/templates/go-service).
 //
 // Wiring: config → obs → verificador JWT (libs-go/auth, JWKS del IdP) →
+// Admin API del IdP (svc-organizacion) y SMTP de avisos →
 // migraciones (rol _owner: esquema + catálogos) → pools _app y _relay →
 // conexión NATS del relay → HTTP + relay del outbox, hasta SIGINT/SIGTERM.
 // Organización no consume eventos en esta entrega (design §5): sin
@@ -31,8 +32,9 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/idem"
 	"github.com/sygns13/sisventas-v2-libs-go/obs"
 
+	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/correo"
 	httpapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/http"
-	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad/keycloak"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/pg"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/permisos"
@@ -95,6 +97,23 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Admin API de Keycloak (design §4, ORG-NF2) y correo de aviso (R58).
+	cfgKC, err := config.Load[keycloak.Config]("SV_KC")
+	if err != nil {
+		return err
+	}
+	idp, err := keycloak.Nuevo(cfgKC)
+	if err != nil {
+		return err
+	}
+	cfgSMTP, err := config.Load[correo.Config]("SV_SMTP")
+	if err != nil {
+		return err
+	}
+	avisos, err := correo.Nuevo(cfgSMTP, cfgKC.RedirectURI)
+	if err != nil {
+		return err
+	}
 
 	mctx, cancel := context.WithTimeout(ctx, cfg.MigrarTimeout)
 	err = datos.Migrate(mctx, cfg.DSNOwner, migrations.FS)
@@ -124,9 +143,7 @@ func run() error {
 	srv := httpx.NewServer(cfg.HTTP, httpapi.Rutas(httpapi.Opciones{
 		Autenticacion: auth.HTTPMiddleware(verificador),
 		Idempotencia:  idem.Middleware(poolApp, idem.Opciones{}),
-		// IdP: doble en memoria hasta el adaptador de Keycloak (T6); sin usuarios
-		// en usuarios_empresa no hay a quién recalcular mfa_requerido.
-		Organizacion: aplicacion.NuevoServicio(pg.NuevoRepositorio(poolApp), identidad.NuevaMemoria()),
+		Organizacion:  aplicacion.NuevoServicio(pg.NuevoRepositorio(poolApp), idp, aplicacion.ConNotificador(avisos)),
 	}))
 
 	g, gctx := errgroup.WithContext(ctx)

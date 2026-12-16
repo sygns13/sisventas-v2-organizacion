@@ -18,14 +18,19 @@ import (
 var ErrSinTenant = errors.New("aplicacion: contexto sin tenant")
 
 // Servicio implementa los casos de uso de Organización (H-ORG-01, H-ORG-03
-// a H-ORG-06). El tenant sale siempre del contexto (token, ORG-R1); actor es
+// a H-ORG-08). El tenant sale siempre del contexto (token, ORG-R1); actor es
 // el sub del token (auditoría).
 type Servicio struct {
-	repo    Repositorio
-	idp     IdentidadPort
-	nuevoID func() (uuid.UUID, error)
-	ahora   func() time.Time
+	repo        Repositorio
+	idp         IdentidadPort
+	notificador Notificador
+	nuevoID     func() (uuid.UUID, error)
+	ahora       func() time.Time
+	plazoIdP    time.Duration
 }
+
+// PlazoIdP: deadline de los comandos que llaman al IdP (ORG-NF2).
+const PlazoIdP = 5 * time.Second
 
 // Opcion configura el servicio.
 type Opcion func(*Servicio)
@@ -33,9 +38,15 @@ type Opcion func(*Servicio)
 // ConReloj fija el reloj (pruebas): "hoy" es su fecha en America/Lima.
 func ConReloj(ahora func() time.Time) Opcion { return func(s *Servicio) { s.ahora = ahora } }
 
+// ConNotificador fija el envío del correo de aviso (R58); sin él no se envía.
+func ConNotificador(n Notificador) Opcion { return func(s *Servicio) { s.notificador = n } }
+
+// ConPlazoIdP cambia el deadline de los comandos que llaman al IdP.
+func ConPlazoIdP(d time.Duration) Opcion { return func(s *Servicio) { s.plazoIdP = d } }
+
 // NuevoServicio crea el servicio.
 func NuevoServicio(repo Repositorio, idp IdentidadPort, opts ...Opcion) *Servicio {
-	s := &Servicio{repo: repo, idp: idp, nuevoID: uuid.NewV7, ahora: time.Now}
+	s := &Servicio{repo: repo, idp: idp, nuevoID: uuid.NewV7, ahora: time.Now, plazoIdP: PlazoIdP}
 	for _, o := range opts {
 		o(s)
 	}
