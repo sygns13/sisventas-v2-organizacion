@@ -1,9 +1,10 @@
 package integracion_test
 
 // Integración con Keycloak REAL en Testcontainers (03-organizacion T6):
-// Keycloak + Mailpit en una red propia, el realm de ../identidad/realm
-// aplicado con keycloak-config-cli y el paso FGAP v2 (realm-fgap/aplicar.js,
-// k6), igual que `task identidad:import`. El servicio usa svc-organizacion
+// Keycloak + Mailpit en una red propia, el realm del repo identidad aplicado
+// con keycloak-config-cli y el paso FGAP v2 (realm-fgap/aplicar.js, k6),
+// igual que `task identidad:import`. Usa la copia versionada de
+// testdata/identidad (task realm:sync, R215), así corre también en la CI. El servicio usa svc-organizacion
 // con sus permisos FGAP reales (sin escalamiento, R47).
 //
 // Imágenes fijadas como en plataforma/versions.env (SV_IMG_* las sobrescribe).
@@ -37,7 +38,11 @@ import (
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/correo"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad/keycloak"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/realm"
 )
+
+// Copia versionada del realm de identidad (internal/realm).
+const dirRealm = "testdata/identidad"
 
 const (
 	imgKeycloak  = "quay.io/keycloak/keycloak:26.8.2"
@@ -155,7 +160,10 @@ func nuevoKeycloak(t *testing.T) *kcPrueba {
 		t.Fatal(err)
 	}
 
-	identidad, err := filepath.Abs("../../../identidad")
+	if err := realm.Verificar(dirRealm); err != nil {
+		t.Fatal(err)
+	}
+	identidad, err := filepath.Abs(dirRealm)
 	if err != nil {
 		t.Fatal(err)
 	}
