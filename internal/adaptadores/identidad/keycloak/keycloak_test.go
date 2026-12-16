@@ -222,7 +222,8 @@ func TestEnviarInvitacion_Acciones(t *testing.T) {
 		t.Fatal(err)
 	}
 	if k.cuerpos["PUT /users/"+usuario+"/execute-actions-email"] != `["VERIFY_EMAIL","UPDATE_PASSWORD","CONFIGURE_TOTP"]` ||
-		!strings.Contains(k.pedidas[0], "client_id=sisventas-spa") || !strings.Contains(k.pedidas[0], "redirect_uri=https%3A%2F%2Fapp.x%2F") {
+		!strings.Contains(k.pedidas[0], "client_id=sisventas-spa") || !strings.Contains(k.pedidas[0], "redirect_uri=https%3A%2F%2Fapp.x%2F") ||
+		!strings.Contains(k.pedidas[0], "lifespan=259200") {
 		t.Fatalf("%v %v", k.pedidas, k.cuerpos)
 	}
 }
@@ -432,5 +433,17 @@ func TestFijarMfaOrganizacion(t *testing.T) {
 func TestNuevo_ConfigIncompleta(t *testing.T) {
 	if _, err := Nuevo(Config{URL: "http://kc"}); err == nil {
 		t.Fatal("sin secreto ni redirect")
+	}
+	base := Config{URL: "http://kc", ClientSecret: "s", RedirectURI: "https://app.x/"}
+	for _, v := range []time.Duration{time.Minute, 31 * 24 * time.Hour, -time.Hour} {
+		c := base
+		c.VigenciaInvitacion = v
+		if _, err := Nuevo(c); err == nil {
+			t.Errorf("vigencia %s fuera de rango", v)
+		}
+	}
+	c, err := Nuevo(base)
+	if err != nil || c.cfg.VigenciaInvitacion != 72*time.Hour {
+		t.Fatalf("predeterminada: %v %v", err, c)
 	}
 }

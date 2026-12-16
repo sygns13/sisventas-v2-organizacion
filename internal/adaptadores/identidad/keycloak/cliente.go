@@ -48,6 +48,9 @@ type Config struct {
 	// invitación (execute-actions-email).
 	ClienteSPA  string `env:"CLIENTE_SPA" default:"sisventas-spa"`
 	RedirectURI string `env:"REDIRECT_URI" required:"true"`
+	// VigenciaInvitacion: validez del enlace de la invitación (lifespan de
+	// execute-actions-email), entre 1 h y 30 días (R212).
+	VigenciaInvitacion time.Duration `env:"INVITACION_VIGENCIA" default:"72h"`
 	// Timeout de cada llamada (el deadline del comando lo pone el caso de uso).
 	Timeout time.Duration `env:"TIMEOUT" default:"5s"`
 	// Intentos de una llamada idempotente (1 = sin reintentos).
@@ -99,6 +102,9 @@ type Cliente struct {
 
 // Nuevo crea el cliente; no llama al IdP (el token se pide en la primera
 // llamada).
+// VigenciaInvitacionPredeterminada: 3 días (R212).
+const VigenciaInvitacionPredeterminada = 72 * time.Hour
+
 func Nuevo(cfg Config) (*Cliente, error) {
 	if cfg.URL == "" || cfg.ClientSecret == "" || cfg.RedirectURI == "" {
 		return nil, errors.New("keycloak: faltan URL, CLIENT_SECRET o REDIRECT_URI")
@@ -108,6 +114,12 @@ func Nuevo(cfg Config) (*Cliente, error) {
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 5 * time.Second
+	}
+	if cfg.VigenciaInvitacion == 0 {
+		cfg.VigenciaInvitacion = VigenciaInvitacionPredeterminada
+	}
+	if cfg.VigenciaInvitacion < time.Hour || cfg.VigenciaInvitacion > 30*24*time.Hour {
+		return nil, fmt.Errorf("keycloak: INVITACION_VIGENCIA %s fuera de rango (1h a 720h)", cfg.VigenciaInvitacion)
 	}
 	base := strings.TrimRight(cfg.URL, "/")
 	hc := &http.Client{Timeout: cfg.Timeout, Transport: otelhttp.NewTransport(http.DefaultTransport)}

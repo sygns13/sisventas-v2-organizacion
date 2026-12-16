@@ -31,6 +31,8 @@ services:
       SV_KC_URL: http://keycloak:8080
       SV_KC_CLIENT_SECRET: ${SV_IDP_CLIENT_ORGANIZACION_SECRET:?falta plataforma/.env}
       SV_KC_REDIRECT_URI: https://app.${SV_DOMINIO:-sisventas.localhost}/
+      # Vigencia del enlace de invitación (R212; 1h a 720h)
+      SV_KC_INVITACION_VIGENCIA: ${SV_KC_INVITACION_VIGENCIA:-72h}
       # Correo de aviso (R58): mismo SMTP que el realm (local: Mailpit)
       SV_SMTP_HOST: ${SV_SMTP_HOST:?falta plataforma/.env}
       SV_SMTP_PORT: ${SV_SMTP_PORT:?falta plataforma/.env}

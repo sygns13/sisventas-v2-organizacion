@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -335,6 +337,26 @@ func (k *kcPrueba) correos(t *testing.T, email string, n int) []correoMailpit {
 	return out
 }
 
+var reKey = regexp.MustCompile(`action-token\?key=([A-Za-z0-9_\-]+\.([A-Za-z0-9_\-]+)\.[A-Za-z0-9_\-]+)`)
+
+// vigenciaEnlace: exp − iat del action token (JWT) del enlace de invitación.
+func vigenciaEnlace(t *testing.T, cuerpo string) time.Duration {
+	t.Helper()
+	m := reKey.FindStringSubmatch(cuerpo)
+	if m == nil {
+		t.Fatal("sin action token en el correo")
+	}
+	b, err := base64.RawURLEncoding.DecodeString(m[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct{ Exp, Iat int64 }
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(c.Exp-c.Iat) * time.Second
+}
+
 // fallaEn envuelve el adaptador real y falla en una operación (simula la
 // caída del IdP a mitad del alta).
 type fallaEn struct {
@@ -368,7 +390,8 @@ func TestKeycloak_Usuarios(t *testing.T) {
 
 	kcCfg := keycloak.Config{URL: k.url, Realm: "sisventas", ClientID: "svc-organizacion", ClientSecret: k.secreto,
 		ClienteSPA: "sisventas-spa", RedirectURI: "https://app.sisventas.localhost/", Timeout: 5 * time.Second,
-		Intentos: 3, BreakerFallos: 5, BreakerPausa: 30 * time.Second}
+		VigenciaInvitacion: keycloak.VigenciaInvitacionPredeterminada,
+		Intentos:           3, BreakerFallos: 5, BreakerPausa: 30 * time.Second}
 	idp, err := keycloak.Nuevo(kcCfg)
 	if err != nil {
 		t.Fatal(err)
@@ -398,6 +421,9 @@ func TestKeycloak_Usuarios(t *testing.T) {
 		cs := k.correos(t, email, 1)
 		if len(cs) != 1 || !strings.Contains(cs[0].Text+cs[0].HTML, "login-actions/action-token?key=") {
 			t.Fatalf("invitación en Mailpit: %+v", cs)
+		}
+		if v := vigenciaEnlace(t, cs[0].Text+" "+cs[0].HTML); v != keycloak.VigenciaInvitacionPredeterminada {
+			t.Fatalf("vigencia del enlace %s, se esperaba %s (R212)", v, keycloak.VigenciaInvitacionPredeterminada)
 		}
 		if f, _ := a.leerUsuario(t, id); f.estado != "INVITADO" {
 			t.Fatalf("fila %+v", f)

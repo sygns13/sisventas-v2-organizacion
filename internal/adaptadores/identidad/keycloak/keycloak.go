@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -340,7 +341,8 @@ func (c *Cliente) EnviarInvitacion(ctx context.Context, id string, totp bool) er
 	if totp {
 		acciones = append(acciones, accionTOTP)
 	}
-	q := url.Values{"client_id": {c.cfg.ClienteSPA}, "redirect_uri": {c.cfg.RedirectURI}}
+	q := url.Values{"client_id": {c.cfg.ClienteSPA}, "redirect_uri": {c.cfg.RedirectURI},
+		"lifespan": {strconv.Itoa(int(c.cfg.VigenciaInvitacion / time.Second))}}
 	_, err := c.hacer(ctx, peticion{op: "enviar invitación", metodo: http.MethodPut,
 		ruta: "/users/" + esc(id) + "/execute-actions-email?" + q.Encode(), cuerpo: acciones})
 	return err
