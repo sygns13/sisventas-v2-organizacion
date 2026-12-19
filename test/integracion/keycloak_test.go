@@ -37,8 +37,10 @@ import (
 
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/correo"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad/keycloak"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/pg"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/realm"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/reconciliador"
 )
 
 // Copia versionada del realm de identidad (internal/realm).
@@ -525,6 +527,90 @@ func TestKeycloak_Usuarios(t *testing.T) {
 		}
 		if !k.esMiembro(t, tB, existente) {
 			t.Fatal("no debe tocar sus otras empresas")
+		}
+	})
+
+	// T7 (design §6.4): cambios hechos a mano en la consola de Keycloak se
+	// reflejan en usuarios_empresa y en un evento en un solo ciclo del
+	// reconciliador, que lee el IdP con svc-organizacion (FGAP real).
+	t.Run("reconciliador: cambios en la consola del IdP", func(t *testing.T) {
+		rolCambiado := k.usuarios(t, "huerfano-enviarinvitacion-"+sufijo+"@prueba.test")[0].ID
+		deshabilitado := k.usuarios(t, "huerfano-fijarmfarequerido-"+sufijo+"@prueba.test")[0].ID
+		grupos := map[string]string{}
+		var gs []struct{ ID, Name string }
+		k.admin(t, http.MethodGet, "/organizations/"+k.orgs[tA]+"/groups", nil, &gs)
+		for _, g := range gs {
+			grupos[g.Name] = g.ID
+		}
+		base := "/organizations/" + k.orgs[tA] + "/groups/"
+		if est, _ := k.admin(t, http.MethodPut, base+grupos["rol-vendedor"]+"/members/"+rolCambiado, nil, nil); est != http.StatusNoContent {
+			t.Fatalf("agregar al grupo: %d", est)
+		}
+		if est, _ := k.admin(t, http.MethodDelete, base+grupos["rol-cajero"]+"/members/"+rolCambiado, nil, nil); est != http.StatusNoContent {
+			t.Fatalf("quitar del grupo: %d", est)
+		}
+		var rep map[string]any // representación completa: un PUT parcial borraría datos del perfil
+		k.admin(t, http.MethodGet, "/users/"+deshabilitado, nil, &rep)
+		rep["enabled"] = false
+		if est, _ := k.admin(t, http.MethodPut, "/users/"+deshabilitado, rep, nil); est != http.StatusNoContent {
+			t.Fatalf("deshabilitar: %d", est)
+		}
+		// Alta huérfana (el proceso cayó entre el IdP y la confirmación): creada
+		// en KC por op-huerfana y PENDIENTE_IDP desde hace una hora.
+		huerfana := "huerfana-" + sufijo + "@prueba.test"
+		idHuerfana, err := idp.CrearUsuario(t.Context(), aplicacion.UsuarioIdP{Email: huerfana, Nombres: "H", Apellidos: "F", Op: "op-huerfana"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.exec(t, `INSERT INTO usuarios_empresa (id, tenant_id, email, nombres, apellidos, roles, estado, actualizado_en)
+		           VALUES ('op-huerfana', $1, $2, 'H', 'F', ARRAY['vendedor'], 'PENDIENTE_IDP', now() - interval '1 hour')`, tA, huerfana)
+		antes := len(a.eventos(t))
+
+		repo := pg.NuevoRepositorio(a.app)
+		r, err := reconciliador.Nuevo(aplicacion.NuevoServicio(repo, idp), repo.ConBloqueo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reporte, ok, err := r.Ciclo(t.Context(), nil)
+		if err != nil || !ok {
+			t.Fatalf("ciclo: ok=%v err=%v", ok, err)
+		}
+		for _, d := range reporte.SinResolver {
+			if d.Tipo != aplicacion.EmpresaSinOwner { // los tenants de la prueba no tienen owner
+				t.Errorf("diferencia sin resolver inesperada: %+v", d)
+			}
+		}
+		if reporte.Tenants != 3 || reporte.Usuarios != 2 || reporte.Corregidos["roles"] != 1 || reporte.Corregidos["estado"] != 1 ||
+			reporte.Corregidos[aplicacion.AltaFallida] != 1 {
+			t.Fatalf("reporte %+v", reporte)
+		}
+		if est, _ := k.admin(t, http.MethodGet, "/users/"+idHuerfana, nil, nil); est != http.StatusNotFound {
+			t.Fatalf("el usuario de la alta huérfana sigue en KC: %d", est)
+		}
+		if e := a.estadosPorEmail(t, huerfana); !slices.Equal(e, []string{"FALLIDO"}) {
+			t.Fatalf("alta huérfana: %v", e)
+		}
+		if f, _ := a.leerUsuario(t, rolCambiado); !slices.Equal(f.roles, []string{"vendedor"}) || f.estado != "INVITADO" {
+			t.Fatalf("roles copiados del IdP: %+v", f)
+		}
+		if f, _ := a.leerUsuario(t, deshabilitado); f.estado != "INACTIVO" || !slices.Equal(f.roles, []string{"cajero"}) {
+			t.Fatalf("deshabilitado en el IdP → INACTIVO: %+v", f)
+		}
+		evs := a.eventos(t)[antes:]
+		tipos := map[string]string{}
+		for _, e := range evs {
+			tipos[e.agregado] = e.tipo
+		}
+		if len(evs) != 2 || tipos[rolCambiado] != aplicacion.TipoUsuarioEmpresaActualizado ||
+			tipos[deshabilitado] != aplicacion.TipoUsuarioEmpresaDesactivado {
+			t.Fatalf("eventos %+v", evs)
+		}
+		if aud := a.auditoria(t, tA, "usuario"); !slices.Contains(aud, aplicacion.AccionReconciliar) {
+			t.Fatalf("auditoría %v", aud)
+		}
+		// Segundo ciclo: nada que corregir.
+		if rep, _, err := r.Ciclo(t.Context(), nil); err != nil || rep.Usuarios != 0 || len(a.eventos(t)) != antes+2 {
+			t.Fatalf("segundo ciclo: %v %+v", err, rep)
 		}
 	})
 }

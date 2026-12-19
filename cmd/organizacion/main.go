@@ -3,7 +3,8 @@
 // Wiring: config → obs → verificador JWT (libs-go/auth, JWKS del IdP) →
 // Admin API del IdP (svc-organizacion) y SMTP de avisos →
 // migraciones (rol _owner: esquema + catálogos) → pools _app y _relay →
-// conexión NATS del relay → HTTP + relay del outbox, hasta SIGINT/SIGTERM.
+// conexión NATS del relay → HTTP + gRPC interno (T7) + relay del outbox +
+// reconciliador con el IdP (design §6.4), hasta SIGINT/SIGTERM.
 // Organización no consume eventos en esta entrega (design §5): sin
 // conexión de consumidores (R86 aplica cuando los haya).
 //
@@ -33,11 +34,13 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/obs"
 
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/correo"
+	grpcapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/grpc"
 	httpapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/http"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad/keycloak"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/pg"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/permisos"
+	"github.com/sygns13/sisventas-v2-organizacion/internal/reconciliador"
 	"github.com/sygns13/sisventas-v2-organizacion/migrations"
 )
 
@@ -53,6 +56,11 @@ type Config struct {
 	DSNApp   string `env:"PG_DSN_APP" required:"true"`   // rol organizacion_app (RLS)
 	DSNOwner string `env:"PG_DSN_OWNER" required:"true"` // rol organizacion_owner (migraciones)
 	DSNRelay string `env:"PG_DSN_RELAY" required:"true"` // rol organizacion_relay (outbox)
+
+	// gRPC interno (design §3.2): solo en sv-internal, sin Traefik ni puerto publicado.
+	GRPCAddr string `env:"GRPC_ADDR" default:":9090"`
+	// Ciclo del reconciliador con el IdP (design §6.4, §7).
+	ReconciliarCada time.Duration `env:"RECONCILIAR_CADA" default:"15m"`
 
 	MigrarTimeout time.Duration `env:"MIGRAR_TIMEOUT" default:"2m"`
 	ApagadoGracia time.Duration `env:"APAGADO_GRACIA" default:"10s"`
@@ -139,20 +147,55 @@ func run() error {
 	}
 	defer func() { _ = ncRelay.Drain() }()
 
+	repo := pg.NuevoRepositorio(poolApp)
+	servicio := aplicacion.NuevoServicio(repo, idp, aplicacion.ConNotificador(avisos))
+	reco, err := reconciliador.Nuevo(servicio, repo.ConBloqueo)
+	if err != nil {
+		return err
+	}
 	cfg.HTTP.Checks = []httpx.Check{datos.Check(poolApp), eventos.Check(ncRelay), auth.Check(verificador)}
 	srv := httpx.NewServer(cfg.HTTP, httpapi.Rutas(httpapi.Opciones{
 		Autenticacion: auth.HTTPMiddleware(verificador),
 		Idempotencia:  idem.Middleware(poolApp, idem.Opciones{}),
-		Organizacion:  aplicacion.NuevoServicio(pg.NuevoRepositorio(poolApp), idp, aplicacion.ConNotificador(avisos)),
+		Organizacion:  servicio,
 	}))
+	srvGRPC := grpcapi.NuevoServidor(verificador, servicio)
+	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.GRPCAddr)
+	if err != nil {
+		return fmt.Errorf("gRPC: %w", err)
+	}
 
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		slog.InfoContext(gctx, "escuchando", slog.String("addr", srv.Addr))
 		return httpx.Run(gctx, srv, cfg.ApagadoGracia)
 	})
+	g.Go(func() error {
+		slog.InfoContext(gctx, "gRPC escuchando", slog.String("addr", cfg.GRPCAddr))
+		return srvGRPC.Serve(lis)
+	})
+	g.Go(func() error {
+		<-gctx.Done()
+		apagarGRPC(srvGRPC, cfg.ApagadoGracia)
+		return nil
+	})
 	g.Go(func() error { return eventos.RunRelay(gctx, poolRelay, jsRelay, eventos.RelayOpts{}) })
+	g.Go(func() error { return reco.Ejecutar(gctx, cfg.ReconciliarCada) })
 	return g.Wait()
+}
+
+// apagarGRPC termina las llamadas en curso; pasada la gracia, corta.
+func apagarGRPC(s interface {
+	GracefulStop()
+	Stop()
+}, gracia time.Duration) {
+	hecho := make(chan struct{})
+	go func() { s.GracefulStop(); close(hecho) }()
+	select {
+	case <-hecho:
+	case <-time.After(gracia):
+		s.Stop()
+	}
 }
 
 // salud consulta /health/ready del propio proceso; 0 si responde 200.

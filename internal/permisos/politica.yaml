@@ -2,7 +2,11 @@
 # Fuente: matriz aprobada de 02-identidad requirements §5.1 (R15) y 03 requirements §5.1.
 # Lecturas (empresa, establecimientos, catálogos): cualquier usuario del tenant, por GraphQL (T8).
 # usuarios:gestionar (T6): owner y admin; que un admin no asigne empresa-owner lo decide el caso de uso (IDN-R4).
-# Las cuentas de servicio (gRPC) llegan con T7.
+# Cuentas de servicio (gRPC interno, design §3.2; T7): por azp (R121). Las specs que consuman el gRPC
+# agregan aquí sus cuentas.
 roles:
   empresa-owner: [organizacion:configurar, usuarios:gestionar]
   empresa-admin: [organizacion:configurar, usuarios:gestionar]
+servicios:
+  svc-migracion: [organizacion:estado-leer, organizacion:snapshots, organizacion:snapshots-todos]
+  svc-facturacion: [organizacion:estado-leer, organizacion:snapshots]

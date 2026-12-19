@@ -355,7 +355,7 @@ func TestBorrarUsuarioCreado(t *testing.T) {
 		}
 		return false
 	})
-	if err := c.BorrarUsuarioCreado(t.Context(), usuario, "otra"); err == nil || k.llamadas("DELETE") != 0 {
+	if err := c.BorrarUsuarioCreado(t.Context(), usuario, "otra"); !errors.Is(err, aplicacion.ErrOtraOperacion) || k.llamadas("DELETE") != 0 {
 		t.Fatalf("otra operación: %v", err)
 	}
 	if err := c.BorrarUsuarioCreado(t.Context(), usuario, "op-1"); err != nil || k.llamadas("DELETE") != 1 {
@@ -445,5 +445,53 @@ func TestNuevo_ConfigIncompleta(t *testing.T) {
 	c, err := Nuevo(base)
 	if err != nil || c.cfg.VigenciaInvitacion != 72*time.Hour {
 		t.Fatalf("predeterminada: %v %v", err, c)
+	}
+}
+
+// MiembrosOrganizacion pagina miembros y miembros de cada grupo rol-*; un
+// miembro de grupo que no es de la organización no recibe el rol.
+func TestMiembrosOrganizacion(t *testing.T) {
+	otro := "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a"
+	k, c := nuevoKC(t, func(w http.ResponseWriter, r *http.Request) bool {
+		base := "/organizations/" + orgA
+		switch ruta(r) {
+		case "GET " + base + "/members":
+			if r.URL.Query().Get("first") == "0" {
+				ms := make([]map[string]any, tamanoPaginaMiembros)
+				for i := range ms {
+					ms[i] = map[string]any{"id": uuid.NewString(), "email": "x@y.pe", "enabled": true}
+				}
+				ms[0] = map[string]any{"id": usuario, "email": "ana@empresa.pe", "enabled": false}
+				return jsonW(w, 200, ms)
+			}
+			return jsonW(w, 200, []map[string]any{{"id": otro, "email": "bea@empresa.pe", "enabled": true}})
+		case "GET " + base + "/groups/g-vend/members":
+			return jsonW(w, 200, []map[string]any{{"id": usuario}, {"id": otro}, {"id": "ajeno"}})
+		case "GET " + base + "/groups/g-caj/members":
+			return jsonW(w, 200, []map[string]any{{"id": usuario}})
+		}
+		return organizaciones(w, r) || grupos(w, r)
+	})
+	ms, err := c.MiembrosOrganizacion(t.Context(), tenantA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms) != tamanoPaginaMiembros+1 {
+		t.Fatalf("%d miembros", len(ms))
+	}
+	if m := ms[0]; m.ID != usuario || m.Email != "ana@empresa.pe" || m.Habilitado || strings.Join(m.Roles, ",") != "cajero,vendedor" {
+		t.Fatalf("miembro %+v", m)
+	}
+	if m := ms[len(ms)-1]; m.ID != otro || !m.Habilitado || strings.Join(m.Roles, ",") != "vendedor" {
+		t.Fatalf("miembro %+v", m)
+	}
+	if k.llamadas("GET /organizations/"+orgA+"/members") != 2 {
+		t.Fatal("dos páginas de miembros")
+	}
+
+	// Sin organización → ErrNoEncontrado.
+	_, c2 := nuevoKC(t, func(w http.ResponseWriter, r *http.Request) bool { return jsonW(w, 200, []any{}) })
+	if _, err := c2.MiembrosOrganizacion(t.Context(), tenantA); !errors.Is(err, dominio.ErrNoEncontrado) {
+		t.Fatalf("err = %v", err)
 	}
 }

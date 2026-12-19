@@ -1,9 +1,13 @@
-// Package contratos mantiene la copia versionada de los JSON Schema de los
-// eventos de Organización (contratos/eventos: _comun, _tipos/organizacion y
-// organizacion/) en contratos/eventos/ de este repo, con un manifiesto
-// SHA-256, como la copia de catálogos (R180). Las pruebas de contrato de
-// eventos validan contra esta copia, así que corren también en la CI del
-// servicio (donde no está el repo contratos).
+// Package contratos mantiene copias versionadas de los contratos de
+// Organización, con un manifiesto SHA-256 cada una, como la copia de
+// catálogos (R180):
+//
+//   - Eventos: JSON Schema de contratos/eventos (_comun, _tipos/organizacion
+//     y organizacion/) en contratos/eventos/ (R196). Las pruebas de contrato
+//     de eventos validan contra esta copia, así que corren también en la CI
+//     del servicio (donde no está el repo contratos).
+//   - Proto: contratos/proto/sv/organizacion/v1 en contratos/proto/ (T7), la
+//     fuente de los stubs gRPC versionados (task proto:gen).
 package contratos
 
 import (
@@ -26,14 +30,33 @@ import (
 // Manifiesto: "<sha256>  <ruta relativa>" por línea, ordenado.
 const Manifiesto = "MANIFIESTO.sha256"
 
-// Qué se copia de contratos/eventos (rutas relativas, con "/").
-var incluir = []string{"_comun/", "_tipos/organizacion.v1.schema.json", "organizacion/"}
+// Copia describe qué se copia de un directorio de contratos: archivos con
+// Sufijo bajo las rutas de Incluir (relativas, con "/"; una que termina en
+// "/" incluye los archivos de ese directorio, sin subdirectorios).
+type Copia struct {
+	Nombre  string // para los mensajes: "esquemas", "proto"
+	Sync    string // tarea que regenera la copia
+	Sufijo  string
+	Incluir []string
+}
 
-func incluido(rel string) bool {
-	if !strings.HasSuffix(rel, ".schema.json") {
+// Eventos: JSON Schema de los eventos de Organización (R196).
+var Eventos = Copia{
+	Nombre: "esquemas", Sync: "task contratos:sync", Sufijo: ".schema.json",
+	Incluir: []string{"_comun/", "_tipos/organizacion.v1.schema.json", "organizacion/"},
+}
+
+// Proto: el gRPC interno de Organización (design §3.2).
+var Proto = Copia{
+	Nombre: "proto", Sync: "task contratos:sync", Sufijo: ".proto",
+	Incluir: []string{"sv/organizacion/v1/"},
+}
+
+func (c Copia) incluido(rel string) bool {
+	if !strings.HasSuffix(rel, c.Sufijo) {
 		return false
 	}
-	for _, p := range incluir {
+	for _, p := range c.Incluir {
 		if rel == p || (strings.HasSuffix(p, "/") && strings.HasPrefix(rel, p) && !strings.Contains(rel[len(p):], "/")) {
 			return true
 		}
@@ -41,8 +64,19 @@ func incluido(rel string) bool {
 	return false
 }
 
-// Archivos lista los esquemas incluidos bajo dir (rutas relativas, ordenadas).
-func Archivos(dir string) ([]string, error) {
+func incluido(rel string) bool { return Eventos.incluido(rel) }
+
+// Archivos, Copiar y Verificar sobre la copia de eventos.
+func Archivos(dir string) ([]string, error) { return Eventos.Archivos(dir) }
+
+// Copiar: Eventos.Copiar.
+func Copiar(origen, destino string) error { return Eventos.Copiar(origen, destino) }
+
+// Verificar: Eventos.Verificar.
+func Verificar(dir string) error { return Eventos.Verificar(dir) }
+
+// Archivos lista los archivos incluidos bajo dir (rutas relativas, ordenadas).
+func (c Copia) Archivos(dir string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(dir, func(ruta string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -52,7 +86,7 @@ func Archivos(dir string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if rel = filepath.ToSlash(rel); incluido(rel) {
+		if rel = filepath.ToSlash(rel); c.incluido(rel) {
 			out = append(out, rel)
 		}
 		return nil
@@ -61,15 +95,15 @@ func Archivos(dir string) ([]string, error) {
 	return out, err
 }
 
-// Copiar reemplaza destino con los esquemas de origen (contratos/eventos)
-// y escribe el manifiesto.
-func Copiar(origen, destino string) error {
-	archivos, err := Archivos(origen)
+// Copiar reemplaza destino con los archivos de origen y escribe el
+// manifiesto.
+func (c Copia) Copiar(origen, destino string) error {
+	archivos, err := c.Archivos(origen)
 	if err != nil {
 		return fmt.Errorf("contratos: listar %s: %w", origen, err)
 	}
 	if len(archivos) == 0 {
-		return fmt.Errorf("contratos: %s no tiene esquemas de organizacion", origen)
+		return fmt.Errorf("contratos: %s no tiene %s de organizacion", origen, c.Nombre)
 	}
 	if err := os.RemoveAll(destino); err != nil {
 		return err
@@ -108,29 +142,17 @@ func Copiar(origen, destino string) error {
 
 // Verificar comprueba que la copia de dir cumple su manifiesto: mismos
 // archivos y mismos SHA-256.
-func Verificar(dir string) error {
-	root, err := os.OpenRoot(dir)
+func (c Copia) Verificar(dir string) error {
+	esperados, err := c.Manifiesto(dir)
 	if err != nil {
-		return fmt.Errorf("contratos: %w (ejecutar `task contratos:sync`)", err)
-	}
-	defer func() { _ = root.Close() }()
-	man, err := root.ReadFile(Manifiesto)
-	if err != nil {
-		return fmt.Errorf("contratos: %w (ejecutar `task contratos:sync`)", err)
-	}
-	esperados := map[string]string{}
-	sc := bufio.NewScanner(bytes.NewReader(man))
-	for sc.Scan() {
-		suma, rel, ok := strings.Cut(sc.Text(), "  ")
-		if !ok {
-			return fmt.Errorf("contratos: línea de manifiesto inválida %q", sc.Text())
-		}
-		esperados[rel] = suma
-	}
-	if err := sc.Err(); err != nil {
 		return err
 	}
-	archivos, err := Archivos(dir)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	archivos, err := c.Archivos(dir)
 	if err != nil {
 		return err
 	}
@@ -153,9 +175,32 @@ func Verificar(dir string) error {
 		errs = append(errs, fmt.Errorf("%s falta en la copia", rel))
 	}
 	if len(errs) > 0 {
-		return fmt.Errorf("contratos: copia de esquemas alterada (ejecutar `task contratos:sync`): %w", errors.Join(errs...))
+		return fmt.Errorf("contratos: copia de %s alterada (ejecutar `%s`): %w", c.Nombre, c.Sync, errors.Join(errs...))
 	}
 	return nil
+}
+
+// Manifiesto lee el manifiesto de la copia de dir: ruta relativa → SHA-256.
+func (c Copia) Manifiesto(dir string) (map[string]string, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("contratos: %w (ejecutar `%s`)", err, c.Sync)
+	}
+	defer func() { _ = root.Close() }()
+	man, err := root.ReadFile(Manifiesto)
+	if err != nil {
+		return nil, fmt.Errorf("contratos: %w (ejecutar `%s`)", err, c.Sync)
+	}
+	esperados := map[string]string{}
+	sc := bufio.NewScanner(bytes.NewReader(man))
+	for sc.Scan() {
+		suma, rel, ok := strings.Cut(sc.Text(), "  ")
+		if !ok {
+			return nil, fmt.Errorf("contratos: línea de manifiesto inválida %q", sc.Text())
+		}
+		esperados[rel] = suma
+	}
+	return esperados, sc.Err()
 }
 
 // Validador compila los esquemas de evento de dir.
