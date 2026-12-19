@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/plugin/federation/fedruntime"
 )
 
@@ -134,6 +135,12 @@ func (ec *executionContext) resolveEntityGroup(
 
 func isMulti(typeName string) bool {
 	switch typeName {
+	case "Empresa":
+		return true
+	case "Establecimiento":
+		return true
+	case "UsuarioEmpresa":
+		return true
 	default:
 		return false
 	}
@@ -153,63 +160,6 @@ func (ec *executionContext) resolveEntity(
 	}()
 
 	switch typeName {
-	case "Empresa":
-		resolverName, err := entityResolverNameForEmpresa(ctx, rep)
-		if err != nil {
-			return nil, fmt.Errorf(`finding resolver for Entity "Empresa": %w`, err)
-		}
-		switch resolverName {
-
-		case "findEmpresaByID":
-			id0, err := ec.unmarshalNID2string(ctx, rep["id"])
-			if err != nil {
-				return nil, fmt.Errorf(`unmarshalling param 0 for findEmpresaByID(): %w`, err)
-			}
-			entity, err := ec.Resolvers.Entity().FindEmpresaByID(ctx, id0)
-			if err != nil {
-				return nil, fmt.Errorf(`resolving Entity "Empresa": %w`, err)
-			}
-
-			return entity, nil
-		}
-	case "Establecimiento":
-		resolverName, err := entityResolverNameForEstablecimiento(ctx, rep)
-		if err != nil {
-			return nil, fmt.Errorf(`finding resolver for Entity "Establecimiento": %w`, err)
-		}
-		switch resolverName {
-
-		case "findEstablecimientoByID":
-			id0, err := ec.unmarshalNID2string(ctx, rep["id"])
-			if err != nil {
-				return nil, fmt.Errorf(`unmarshalling param 0 for findEstablecimientoByID(): %w`, err)
-			}
-			entity, err := ec.Resolvers.Entity().FindEstablecimientoByID(ctx, id0)
-			if err != nil {
-				return nil, fmt.Errorf(`resolving Entity "Establecimiento": %w`, err)
-			}
-
-			return entity, nil
-		}
-	case "UsuarioEmpresa":
-		resolverName, err := entityResolverNameForUsuarioEmpresa(ctx, rep)
-		if err != nil {
-			return nil, fmt.Errorf(`finding resolver for Entity "UsuarioEmpresa": %w`, err)
-		}
-		switch resolverName {
-
-		case "findUsuarioEmpresaByID":
-			id0, err := ec.unmarshalNID2string(ctx, rep["id"])
-			if err != nil {
-				return nil, fmt.Errorf(`unmarshalling param 0 for findUsuarioEmpresaByID(): %w`, err)
-			}
-			entity, err := ec.Resolvers.Entity().FindUsuarioEmpresaByID(ctx, id0)
-			if err != nil {
-				return nil, fmt.Errorf(`resolving Entity "UsuarioEmpresa": %w`, err)
-			}
-
-			return entity, nil
-		}
 
 	}
 	return nil, fmt.Errorf("%w: %s", ErrUnknownType, typeName)
@@ -230,6 +180,126 @@ func (ec *executionContext) resolveManyEntities(
 	}()
 
 	switch typeName {
+
+	case "Empresa":
+		resolverName, err := entityResolverNameForEmpresa(ctx, reps[0].entity)
+		if err != nil {
+			return fmt.Errorf(`finding resolver for Entity "Empresa": %w`, err)
+		}
+		switch resolverName {
+
+		case "findManyEmpresaByIDs":
+			typedReps := make([]*EmpresaByIDsInput, len(reps))
+
+			for i, rep := range reps {
+				id0, err := ec.unmarshalNID2string(ctx, rep.entity["id"])
+				if err != nil {
+					return errors.New(fmt.Sprintf("Field %s undefined in schema.", "id"))
+				}
+
+				typedReps[i] = &EmpresaByIDsInput{
+					ID: id0,
+				}
+			}
+
+			entities, err := ec.Resolvers.Entity().FindManyEmpresaByIDs(ctx, typedReps)
+			entityErrs, err := fedruntime.SplitEntityBatchErrors(err)
+			if err != nil {
+				return err
+			}
+
+			for i, entity := range entities {
+				if i < len(entityErrs) && entityErrs[i] != nil {
+					ec.Error(graphql.WithPathContext(ctx, graphql.NewPathWithIndex(reps[i].index)), entityErrs[i])
+					continue
+				}
+				list[reps[i].index] = entity
+			}
+			return nil
+
+		default:
+			return fmt.Errorf("unknown resolver: %s", resolverName)
+		}
+
+	case "Establecimiento":
+		resolverName, err := entityResolverNameForEstablecimiento(ctx, reps[0].entity)
+		if err != nil {
+			return fmt.Errorf(`finding resolver for Entity "Establecimiento": %w`, err)
+		}
+		switch resolverName {
+
+		case "findManyEstablecimientoByIDs":
+			typedReps := make([]*EstablecimientoByIDsInput, len(reps))
+
+			for i, rep := range reps {
+				id0, err := ec.unmarshalNID2string(ctx, rep.entity["id"])
+				if err != nil {
+					return errors.New(fmt.Sprintf("Field %s undefined in schema.", "id"))
+				}
+
+				typedReps[i] = &EstablecimientoByIDsInput{
+					ID: id0,
+				}
+			}
+
+			entities, err := ec.Resolvers.Entity().FindManyEstablecimientoByIDs(ctx, typedReps)
+			entityErrs, err := fedruntime.SplitEntityBatchErrors(err)
+			if err != nil {
+				return err
+			}
+
+			for i, entity := range entities {
+				if i < len(entityErrs) && entityErrs[i] != nil {
+					ec.Error(graphql.WithPathContext(ctx, graphql.NewPathWithIndex(reps[i].index)), entityErrs[i])
+					continue
+				}
+				list[reps[i].index] = entity
+			}
+			return nil
+
+		default:
+			return fmt.Errorf("unknown resolver: %s", resolverName)
+		}
+
+	case "UsuarioEmpresa":
+		resolverName, err := entityResolverNameForUsuarioEmpresa(ctx, reps[0].entity)
+		if err != nil {
+			return fmt.Errorf(`finding resolver for Entity "UsuarioEmpresa": %w`, err)
+		}
+		switch resolverName {
+
+		case "findManyUsuarioEmpresaByIDs":
+			typedReps := make([]*UsuarioEmpresaByIDsInput, len(reps))
+
+			for i, rep := range reps {
+				id0, err := ec.unmarshalNID2string(ctx, rep.entity["id"])
+				if err != nil {
+					return errors.New(fmt.Sprintf("Field %s undefined in schema.", "id"))
+				}
+
+				typedReps[i] = &UsuarioEmpresaByIDsInput{
+					ID: id0,
+				}
+			}
+
+			entities, err := ec.Resolvers.Entity().FindManyUsuarioEmpresaByIDs(ctx, typedReps)
+			entityErrs, err := fedruntime.SplitEntityBatchErrors(err)
+			if err != nil {
+				return err
+			}
+
+			for i, entity := range entities {
+				if i < len(entityErrs) && entityErrs[i] != nil {
+					ec.Error(graphql.WithPathContext(ctx, graphql.NewPathWithIndex(reps[i].index)), entityErrs[i])
+					continue
+				}
+				list[reps[i].index] = entity
+			}
+			return nil
+
+		default:
+			return fmt.Errorf("unknown resolver: %s", resolverName)
+		}
 
 	default:
 		return errors.New("unknown type: " + typeName)
@@ -265,7 +335,7 @@ func entityResolverNameForEmpresa(ctx context.Context, rep EntityRepresentation)
 				fmt.Errorf("%w due to all null value KeyFields for Empresa", ErrTypeNotFound))
 			break
 		}
-		return "findEmpresaByID", nil
+		return "findManyEmpresaByIDs", nil
 	}
 	return "", fmt.Errorf("%w for Empresa due to %v", ErrTypeNotFound,
 		errors.Join(entityResolverErrs...).Error())
@@ -300,7 +370,7 @@ func entityResolverNameForEstablecimiento(ctx context.Context, rep EntityReprese
 				fmt.Errorf("%w due to all null value KeyFields for Establecimiento", ErrTypeNotFound))
 			break
 		}
-		return "findEstablecimientoByID", nil
+		return "findManyEstablecimientoByIDs", nil
 	}
 	return "", fmt.Errorf("%w for Establecimiento due to %v", ErrTypeNotFound,
 		errors.Join(entityResolverErrs...).Error())
@@ -335,7 +405,7 @@ func entityResolverNameForUsuarioEmpresa(ctx context.Context, rep EntityRepresen
 				fmt.Errorf("%w due to all null value KeyFields for UsuarioEmpresa", ErrTypeNotFound))
 			break
 		}
-		return "findUsuarioEmpresaByID", nil
+		return "findManyUsuarioEmpresaByIDs", nil
 	}
 	return "", fmt.Errorf("%w for UsuarioEmpresa due to %v", ErrTypeNotFound,
 		errors.Join(entityResolverErrs...).Error())

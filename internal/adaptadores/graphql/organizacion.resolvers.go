@@ -41,7 +41,12 @@ func (r *queryResolver) Establecimientos(ctx context.Context, activos *bool) ([]
 		return nil, err
 	}
 	es, err := r.c.Establecimientos(ctx, activos)
-	return modelo.DeEstablecimientos(es), err
+	if err != nil {
+		return nil, err
+	}
+	out := modelo.DeEstablecimientos(es)
+	precargarUbigeos(ctx, out, "Establecimiento")
+	return out, nil
 }
 
 // MisEstablecimientos is the resolver for the misEstablecimientos field.
@@ -50,7 +55,12 @@ func (r *queryResolver) MisEstablecimientos(ctx context.Context) ([]*modelo.Esta
 		return nil, err
 	}
 	es, err := r.c.MisEstablecimientos(ctx, principal(ctx).Sub)
-	return modelo.DeEstablecimientos(es), err
+	if err != nil {
+		return nil, err
+	}
+	out := modelo.DeEstablecimientos(es)
+	precargarUbigeos(ctx, out, "Establecimiento")
+	return out, nil
 }
 
 // HoraServidor is the resolver for the horaServidor field.
@@ -111,6 +121,7 @@ func (r *queryResolver) UsuariosEmpresa(ctx context.Context, buscar *string, pag
 	for _, u := range p.Items {
 		out.Items = append(out.Items, modelo.DeUsuario(u))
 	}
+	precargarUsuarios(ctx, out.Items, "UsuarioEmpresa", "items")
 	return out, nil
 }
 

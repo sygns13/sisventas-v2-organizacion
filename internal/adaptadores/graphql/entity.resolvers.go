@@ -12,42 +12,64 @@ import (
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/graphql/modelo"
 )
 
-// FindEmpresaByID is the resolver for the findEmpresaByID field.
-func (r *entityResolver) FindEmpresaByID(ctx context.Context, id string) (*modelo.Empresa, error) {
+// FindManyEmpresaByIDs is the resolver for the findManyEmpresaByIDs field.
+func (r *entityResolver) FindManyEmpresaByIDs(ctx context.Context, reps []*generado.EmpresaByIDsInput) ([]*modelo.Empresa, error) {
 	if err := leer(ctx); err != nil {
 		return nil, err
 	}
-	e, ok, err := buscarPorUUID(ctx, cargadoresDe(ctx).empresas, id)
-	if !ok || err != nil {
+	es, err := porIDs(ctx, cargadoresDe(ctx).empresas, idsDe(reps, func(r *generado.EmpresaByIDsInput) string { return r.ID }), uuidDe)
+	if err != nil {
 		return nil, err
 	}
-	return modelo.DeEmpresa(e), nil
+	out := make([]*modelo.Empresa, len(es))
+	for i, e := range es {
+		if e != nil {
+			out[i] = modelo.DeEmpresa(*e)
+		}
+	}
+	return out, nil
 }
 
-// FindEstablecimientoByID is the resolver for the findEstablecimientoByID field.
-func (r *entityResolver) FindEstablecimientoByID(ctx context.Context, id string) (*modelo.Establecimiento, error) {
+// FindManyEstablecimientoByIDs is the resolver for the findManyEstablecimientoByIDs field.
+func (r *entityResolver) FindManyEstablecimientoByIDs(ctx context.Context, reps []*generado.EstablecimientoByIDsInput) ([]*modelo.Establecimiento, error) {
 	if err := leer(ctx); err != nil {
 		return nil, err
 	}
-	e, ok, err := buscarPorUUID(ctx, cargadoresDe(ctx).establecimientos, id)
-	if !ok || err != nil {
+	es, err := porIDs(ctx, cargadoresDe(ctx).establecimientos,
+		idsDe(reps, func(r *generado.EstablecimientoByIDsInput) string { return r.ID }), uuidDe)
+	if err != nil {
 		return nil, err
 	}
-	return modelo.DeEstablecimiento(e), nil
+	out := make([]*modelo.Establecimiento, len(es))
+	for i, e := range es {
+		if e != nil {
+			out[i] = modelo.DeEstablecimiento(*e)
+		}
+	}
+	precargarUbigeos(ctx, out, "Establecimiento")
+	return out, nil
 }
 
-// FindUsuarioEmpresaByID is the resolver for the findUsuarioEmpresaByID field.
+// FindManyUsuarioEmpresaByIDs is the resolver for the findManyUsuarioEmpresaByIDs field.
 // Cualquier usuario del tenant (p. ej. el vendedor de una venta); email,
-// documento y teléfono piden usuarios:gestionar en su propio resolver.
-func (r *entityResolver) FindUsuarioEmpresaByID(ctx context.Context, id string) (*modelo.UsuarioEmpresa, error) {
+// documento y teléfono piden usuarios:gestionar en su propio resolver (R225).
+func (r *entityResolver) FindManyUsuarioEmpresaByIDs(ctx context.Context, reps []*generado.UsuarioEmpresaByIDsInput) ([]*modelo.UsuarioEmpresa, error) {
 	if err := leer(ctx); err != nil {
 		return nil, err
 	}
-	u, ok, err := buscar(ctx, cargadoresDe(ctx).usuarios, id)
-	if !ok || err != nil {
+	us, err := porIDs(ctx, cargadoresDe(ctx).usuarios,
+		idsDe(reps, func(r *generado.UsuarioEmpresaByIDsInput) string { return r.ID }), textoDe)
+	if err != nil {
 		return nil, err
 	}
-	return modelo.DeUsuario(u), nil
+	out := make([]*modelo.UsuarioEmpresa, len(us))
+	for i, u := range us {
+		if u != nil {
+			out[i] = modelo.DeUsuario(*u)
+		}
+	}
+	precargarUsuarios(ctx, out, "UsuarioEmpresa")
+	return out, nil
 }
 
 // Entity returns generado.EntityResolver implementation.

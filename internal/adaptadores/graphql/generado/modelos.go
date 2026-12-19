@@ -2,5 +2,17 @@
 
 package generado
 
+type EmpresaByIDsInput struct {
+	ID string `json:"ID"`
+}
+
+type EstablecimientoByIDsInput struct {
+	ID string `json:"ID"`
+}
+
 type Query struct {
+}
+
+type UsuarioEmpresaByIDsInput struct {
+	ID string `json:"ID"`
 }
