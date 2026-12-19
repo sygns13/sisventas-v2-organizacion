@@ -8,6 +8,8 @@
 //     del servicio (donde no está el repo contratos).
 //   - Proto: contratos/proto/sv/organizacion/v1 en contratos/proto/ (T7), la
 //     fuente de los stubs gRPC versionados (task proto:gen).
+//   - GraphQL: contratos/graphql/organizacion.graphql en contratos/graphql/
+//     (T8), el esquema del subgrafo (task gql:gen).
 package contratos
 
 import (
@@ -50,6 +52,12 @@ var Eventos = Copia{
 var Proto = Copia{
 	Nombre: "proto", Sync: "task contratos:sync", Sufijo: ".proto",
 	Incluir: []string{"sv/organizacion/v1/"},
+}
+
+// GraphQL: el SDL del subgrafo de lectura (design §3.3, ADR-008).
+var GraphQL = Copia{
+	Nombre: "graphql", Sync: "task contratos:sync", Sufijo: ".graphql",
+	Incluir: []string{"organizacion.graphql"},
 }
 
 func (c Copia) incluido(rel string) bool {

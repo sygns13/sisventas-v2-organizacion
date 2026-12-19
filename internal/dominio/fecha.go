@@ -28,5 +28,9 @@ func HoyLima(t time.Time) time.Time {
 	return Fecha(y, m, d)
 }
 
+// HoraLima es el instante t en America/Lima (horaServidor del subgrafo,
+// ADR-012).
+func HoraLima(t time.Time) time.Time { return t.In(lima) }
+
 // ParseFecha lee AAAA-MM-DD.
 func ParseFecha(s string) (time.Time, error) { return time.Parse(FormatoFecha, s) }

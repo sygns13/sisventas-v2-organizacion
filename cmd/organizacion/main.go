@@ -3,7 +3,8 @@
 // Wiring: config → obs → verificador JWT (libs-go/auth, JWKS del IdP) →
 // Admin API del IdP (svc-organizacion) y SMTP de avisos →
 // migraciones (rol _owner: esquema + catálogos) → pools _app y _relay →
-// conexión NATS del relay → HTTP + gRPC interno (T7) + relay del outbox +
+// conexión NATS del relay → HTTP (REST + subgrafo GraphQL en /graphql, T8) +
+// gRPC interno (T7) + relay del outbox +
 // reconciliador con el IdP (design §6.4), hasta SIGINT/SIGTERM.
 // Organización no consume eventos en esta entrega (design §5): sin
 // conexión de consumidores (R86 aplica cuando los haya).
@@ -34,6 +35,7 @@ import (
 	"github.com/sygns13/sisventas-v2-libs-go/obs"
 
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/correo"
+	graphqlapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/graphql"
 	grpcapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/grpc"
 	httpapi "github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/http"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/identidad/keycloak"
@@ -158,6 +160,7 @@ func run() error {
 		Autenticacion: auth.HTTPMiddleware(verificador),
 		Idempotencia:  idem.Middleware(poolApp, idem.Opciones{}),
 		Organizacion:  servicio,
+		GraphQL:       graphqlapi.Handler(aplicacion.NuevasConsultas(pg.NuevoLector(poolApp))),
 	}))
 	srvGRPC := grpcapi.NuevoServidor(verificador, servicio)
 	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.GRPCAddr)

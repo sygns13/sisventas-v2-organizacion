@@ -1,0 +1,151 @@
+# Subgrafo de lectura de Organización (03-organizacion design §3.3; ADR-008, Cosmo).
+# Tenant siempre del token (ORG-R1); cada resolver verifica su permiso (requirements §5.1).
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.5", import: ["@key", "@shareable"])
+
+type Query {
+  empresaActual: Empresa!
+  establecimientos(activos: Boolean): [Establecimiento!]!
+  "Los asignados al usuario del token (L5, IDN-R6)."
+  misEstablecimientos: [Establecimiento!]!
+  "Reemplaza /almacens-date (America/Lima, ADR-012)."
+  horaServidor: DateTime!
+  tasasImpuesto(vigentesEn: Date): [TasaImpuesto!]!
+  modulos: ModulosEmpresa!
+  preferencias: PreferenciasEmpresa!
+  "Requiere usuarios:gestionar."
+  usuariosEmpresa(buscar: String, pagina: Int = 0, tamano: Int = 20): UsuarioEmpresaPagina!
+  "Requiere usuarios:gestionar."
+  usuarioEmpresa(id: ID!): UsuarioEmpresa
+  "Roles que el actor puede asignar (IDN-R4). Requiere usuarios:gestionar. Reemplaza a tipousers."
+  rolesAsignables: [Rol!]!
+  departamentos: [Departamento!]!
+  provincias(departamento: ID!): [Provincia!]!
+  distritos(provincia: ID!): [Distrito!]!
+  tiposDocumentoIdentidad: [TipoDocumentoIdentidad!]!
+}
+
+type Empresa @key(fields: "id") {
+  id: ID!
+  ruc: String!
+  razonSocial: String!
+  nombreComercial: String
+  direccionFiscal: String!
+  ubigeo: Distrito!
+  telefono: String
+  email: String
+  version: Int!
+}
+
+type Establecimiento @key(fields: "id") {
+  id: ID!
+  nombre: String!
+  codigo: String!
+  codigoSunat: String!
+  esPuntoVenta: Boolean!
+  esAlmacen: Boolean!
+  direccion: String!
+  ubigeo: Distrito!
+  activo: Boolean!
+  version: Int!
+}
+
+type TasaImpuesto {
+  id: ID!
+  codigoTributo: String!
+  nombre: String!
+  porcentaje: Decimal!
+  vigenteDesde: Date!
+  vigenteHasta: Date
+  predeterminada: Boolean!
+}
+
+type ModulosEmpresa {
+  inventario: Boolean!
+  caja: Boolean!
+  compras: Boolean!
+  promociones: Boolean!
+  facturacionElectronica: Boolean!
+  "Para If-Match en PUT /modulos (contador por tenant, P-ORG-11)."
+  version: Int!
+}
+
+type PreferenciasEmpresa {
+  impresionCopias: Int!
+  impresionVistaPrevia: Boolean!
+  impresionFormato: FormatoImpresion!
+  mfaObligatorioAdmins: Boolean!
+  monedaPredeterminada: String!
+  version: Int!
+}
+
+type UsuarioEmpresa @key(fields: "id") {
+  id: ID!
+  email: String!
+  nombres: String!
+  apellidos: String!
+  tipoDocumento: TipoDocumentoIdentidad
+  numeroDocumento: String
+  telefono: String
+  roles: [String!]!
+  todosEstablecimientos: Boolean!
+  establecimientos: [Establecimiento!]!
+  estado: EstadoUsuario!
+  version: Int!
+}
+
+type UsuarioEmpresaPagina {
+  items: [UsuarioEmpresa!]!
+  total: Int!
+  pagina: Int!
+  tamano: Int!
+}
+
+type Rol {
+  codigo: ID!
+  nombre: String!
+  descripcion: String!
+}
+
+type Departamento {
+  codigo: ID!
+  nombre: String!
+}
+
+type Provincia {
+  codigo: ID!
+  nombre: String!
+  departamento: Departamento!
+}
+
+type Distrito {
+  ubigeo: ID!
+  nombre: String!
+  provincia: Provincia!
+}
+
+type TipoDocumentoIdentidad {
+  codigo: ID!
+  abreviatura: String!
+  descripcion: String!
+  longitudMin: Int
+  longitudMax: Int
+  soloDigitos: Boolean!
+}
+
+enum FormatoImpresion {
+  TICKET_80MM
+  A4
+}
+
+enum EstadoUsuario {
+  PENDIENTE_IDP
+  INVITADO
+  ACTIVO
+  INACTIVO
+  FALLIDO
+}
+
+scalar Date
+scalar DateTime
+"String decimal (ADR-013)."
+scalar Decimal

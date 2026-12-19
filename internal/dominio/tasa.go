@@ -103,6 +103,12 @@ func (t TasaImpuesto) conDatos(d DatosTasa, p Porcentaje) TasaImpuesto {
 	return t
 }
 
+// VigenteEn: la fecha d está en [VigenteDesde, VigenteHasta] (hasta abierto
+// si es nil).
+func (t TasaImpuesto) VigenteEn(d time.Time) bool {
+	return !t.VigenteDesde.After(d) && (t.VigenteHasta == nil || !t.VigenteHasta.Before(d))
+}
+
 // YaVigente: la tasa entró en vigencia (o ya terminó) en la fecha hoy.
 func (t TasaImpuesto) YaVigente(hoy time.Time) bool { return !t.VigenteDesde.After(hoy) }
 
