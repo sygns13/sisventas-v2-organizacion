@@ -16,6 +16,16 @@ const (
 	// invitación y restablecer el MFA de los usuarios de la empresa
 	// (empresa-admin no asigna empresa-owner: IDN-R4, en el caso de uso).
 	GestionarUsuarios = "usuarios:gestionar"
+
+	// Cuentas de servicio, gRPC interno (design §3.2; decisión de T7).
+
+	// LeerEstado: ObtenerEstadoTenant de un tenant.
+	LeerEstado = "organizacion:estado-leer"
+	// Snapshots: SolicitarSnapshots de tenants indicados.
+	Snapshots = "organizacion:snapshots"
+	// SnapshotsTodos: SolicitarSnapshots sin tenants (= todos; solo
+	// svc-migracion).
+	SnapshotsTodos = "organizacion:snapshots-todos"
 )
 
 //go:embed politica.yaml

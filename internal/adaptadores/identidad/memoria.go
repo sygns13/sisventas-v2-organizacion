@@ -36,6 +36,7 @@ type Memoria struct {
 	organizaciones map[uuid.UUID]bool
 	cuentas        map[string]*Cuenta
 	sinGrupo       map[uuid.UUID][]string // roles sin grupo rol-* por tenant
+	sinOrg         map[uuid.UUID]bool     // tenants sin organización (QuitarOrganizacion)
 	fallos         map[string]error
 	llamadas       int
 	Fallo          error
@@ -48,7 +49,24 @@ var _ aplicacion.IdentidadPort = (*Memoria)(nil)
 func NuevaMemoria() *Memoria {
 	return &Memoria{
 		mfa: map[string]bool{}, organizaciones: map[uuid.UUID]bool{}, cuentas: map[string]*Cuenta{},
-		sinGrupo: map[uuid.UUID][]string{}, fallos: map[string]error{},
+		sinGrupo: map[uuid.UUID][]string{}, sinOrg: map[uuid.UUID]bool{}, fallos: map[string]error{},
+	}
+}
+
+// QuitarOrganizacion simula un tenant sin organización en el IdP.
+func (m *Memoria) QuitarOrganizacion(tenantID uuid.UUID) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sinOrg[tenantID] = true
+}
+
+// Modificar cambia un usuario como lo haría alguien en la consola del IdP
+// (reconciliador, T7).
+func (m *Memoria) Modificar(id string, fn func(c *Cuenta)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c, ok := m.cuentas[id]; ok {
+		fn(c)
 	}
 }
 
@@ -211,14 +229,20 @@ func (m *Memoria) BuscarPorEmail(ctx context.Context, email string) (string, err
 	return "", dominio.ErrNoEncontrado
 }
 
-// BorrarUsuarioCreado borra la cuenta si la creó op.
+// BorrarUsuarioCreado borra la cuenta si la creó op; si la creó otra →
+// aplicacion.ErrOtraOperacion.
 func (m *Memoria) BorrarUsuarioCreado(ctx context.Context, id, op string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.inicio(ctx, "BorrarUsuarioCreado"); err != nil {
 		return err
 	}
-	if c, ok := m.cuentas[id]; ok && c.Op == op {
+	c, ok := m.cuentas[id]
+	switch {
+	case !ok:
+	case c.Op != op:
+		return aplicacion.ErrOtraOperacion
+	default:
 		delete(m.cuentas, id)
 		delete(m.mfa, id)
 	}
@@ -396,4 +420,24 @@ func (m *Memoria) Llamadas() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.llamadas
+}
+
+// MiembrosOrganizacion: cuentas con membresía en el tenant y sus roles.
+func (m *Memoria) MiembrosOrganizacion(ctx context.Context, tenantID uuid.UUID) ([]dominio.MiembroIdP, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.inicio(ctx, "MiembrosOrganizacion"); err != nil {
+		return nil, err
+	}
+	if m.sinOrg[tenantID] {
+		return nil, fmt.Errorf("organización del tenant %s: %w", tenantID, dominio.ErrNoEncontrado)
+	}
+	var out []dominio.MiembroIdP
+	for _, id := range slices.Sorted(maps.Keys(m.cuentas)) {
+		c := m.cuentas[id]
+		if roles, ok := c.Empresas[tenantID]; ok {
+			out = append(out, dominio.MiembroIdP{ID: c.ID, Email: c.Email, Habilitado: c.Habilitado, Roles: slices.Clone(roles)})
+		}
+	}
+	return out, nil
 }

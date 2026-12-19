@@ -104,3 +104,23 @@ func TestValidador(t *testing.T) {
 		t.Fatal("un type ajeno debe fallar")
 	}
 }
+
+// La copia del proto cumple su manifiesto y es la de contratos (si está).
+func TestCopiaProto(t *testing.T) {
+	const copia, fuente = "../../contratos/proto", "../../../contratos/proto"
+	if err := Proto.Verificar(copia); err != nil {
+		t.Fatal(err)
+	}
+	archivos, err := Proto.Archivos(copia)
+	if err != nil || len(archivos) != 1 || archivos[0] != "sv/organizacion/v1/organizacion.proto" {
+		t.Fatalf("archivos del proto: %v, %v", archivos, err)
+	}
+	if _, err := os.Stat(fuente); err != nil {
+		t.Skip("sin ../contratos: se omite la comparación con la fuente")
+	}
+	a, _ := os.ReadFile(filepath.Join(copia, filepath.FromSlash(archivos[0])))
+	b, _ := os.ReadFile(filepath.Join(fuente, filepath.FromSlash(archivos[0])))
+	if !bytes.Equal(a, b) {
+		t.Errorf("%s difiere de contratos/proto: ejecutar `task contratos:sync`", archivos[0])
+	}
+}

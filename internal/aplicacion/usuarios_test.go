@@ -86,6 +86,12 @@ func (m *memoria) UsuarioParaActualizar(_ context.Context, id string) (dominio.U
 }
 
 func (m *memoria) GuardarUsuario(_ context.Context, u dominio.UsuarioEmpresa, _ string) error {
+	// Índice único parcial del email (00004): segunda barrera.
+	for id, o := range m.usuarios {
+		if id != u.ID && o.Estado != dominio.EstadoFallido && strings.EqualFold(o.Email, u.Email) {
+			return dominio.ErrDuplicado
+		}
+	}
 	m.usuarios[u.ID] = u
 	return nil
 }

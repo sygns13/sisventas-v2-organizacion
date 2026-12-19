@@ -107,7 +107,7 @@ func (t *txPG) UsuarioParaActualizar(ctx context.Context, id string) (dominio.Us
 
 func (t *txPG) GuardarUsuario(ctx context.Context, u dominio.UsuarioEmpresa, actor string) error {
 	n, err := t.q.ActualizarUsuario(ctx, sqlc.ActualizarUsuarioParams{
-		ID: u.ID, Nombres: u.Nombres, Apellidos: u.Apellidos, TipoDocumento: aTexto(u.TipoDocumento),
+		ID: u.ID, Email: u.Email, Nombres: u.Nombres, Apellidos: u.Apellidos, TipoDocumento: aTexto(u.TipoDocumento),
 		NumeroDocumento: aTexto(u.NumeroDocumento), Telefono: aTexto(u.Telefono), Roles: u.Roles,
 		TodosEstablecimientos: u.Establecimientos.Todos, Estado: u.Estado,
 		Version: int32(u.Version), //nolint:gosec // G115: versión pequeña

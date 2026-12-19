@@ -6,6 +6,7 @@ package aplicacion
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -17,6 +18,9 @@ import (
 // (ADR-015): o se guardan todos o ninguno.
 type Repositorio interface {
 	EnTx(ctx context.Context, fn func(tx Tx) error) error
+	// Tenants: ids de todas las empresas, sin tenant en el contexto
+	// (reconciliador y SolicitarSnapshots "todos"; T7).
+	Tenants(ctx context.Context) ([]uuid.UUID, error)
 }
 
 // Tx son las operaciones disponibles dentro de una transacción. Las
@@ -83,8 +87,24 @@ type Tx interface {
 	// OwnersActivos: empresa-owner INVITADO o ACTIVO del tenant (ORG-R5).
 	OwnersActivos(ctx context.Context) (int, error)
 
+	// Establecimientos: todos los del tenant (estado completo, T7).
+	Establecimientos(ctx context.Context) ([]dominio.Establecimiento, error)
+	// UsuariosEmpresa: los que existen en el IdP (INVITADO, ACTIVO e
+	// INACTIVO), con sus establecimientos (estado completo, T7).
+	UsuariosEmpresa(ctx context.Context) ([]dominio.UsuarioEmpresa, error)
+	// UsuariosConciliables: los no FALLIDO, para comparar con el IdP (§6.4).
+	UsuariosConciliables(ctx context.Context) ([]UsuarioConciliable, error)
+
 	Auditar(ctx context.Context, a Auditoria) error
 	Publicar(ctx context.Context, e Evento) error
+}
+
+// UsuarioConciliable: lo que el reconciliador lee de usuarios_empresa.
+type UsuarioConciliable struct {
+	ID, Email, Estado string
+	Roles             []string
+	Version           int
+	ActualizadoEn     time.Time
 }
 
 // DuplicadosUsuario: qué datos del usuario ya usa otro del tenant.
@@ -137,7 +157,8 @@ type IdentidadPort interface {
 	// dominio.ErrNoEncontrado.
 	BuscarPorEmail(ctx context.Context, email string) (string, error)
 	// BorrarUsuarioCreado borra el usuario solo si lo creó la operación op
-	// (atributo creado_por_op; compensación, design §6.2).
+	// (atributo creado_por_op; compensación, design §6.2). Si existe y no lo
+	// creó op → ErrOtraOperacion; si no existe → nil.
 	BorrarUsuarioCreado(ctx context.Context, id, op string) error
 	// AgregarMiembro y QuitarMiembro: membresía en la organización del tenant.
 	AgregarMiembro(ctx context.Context, tenantID uuid.UUID, id string) error
@@ -159,6 +180,10 @@ type IdentidadPort interface {
 	EmpresasDelUsuario(ctx context.Context, id string) ([]uuid.UUID, error)
 	// RestablecerOTP borra las credenciales OTP y agrega CONFIGURE_TOTP.
 	RestablecerOTP(ctx context.Context, id string) error
+	// MiembrosOrganizacion: miembros de la organización del tenant con sus
+	// roles en ella (grupos rol-*; reconciliador, design §6.4). Sin
+	// organización → dominio.ErrNoEncontrado.
+	MiembrosOrganizacion(ctx context.Context, tenantID uuid.UUID) ([]dominio.MiembroIdP, error)
 }
 
 // Errores del IdP que el caso de uso distingue (el resto → ErrIdentidad, 503).
@@ -167,6 +192,9 @@ var (
 	ErrEmailEnIdP = errors.New("identidad: el email ya existe en el realm")
 	// ErrRolSinGrupo: la organización no tiene el grupo rol-<rol> (422).
 	ErrRolSinGrupo = errors.New("identidad: falta el grupo del rol en la organización")
+	// ErrOtraOperacion: BorrarUsuarioCreado sobre un usuario que no creó
+	// esa operación (ya existía, R58): no se borra.
+	ErrOtraOperacion = errors.New("identidad: el usuario no lo creó esta operación")
 )
 
 // UsuarioIdP: datos del alta en el IdP (username = email, IDN-R5).

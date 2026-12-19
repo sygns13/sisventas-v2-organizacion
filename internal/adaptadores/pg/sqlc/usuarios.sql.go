@@ -14,14 +14,15 @@ import (
 
 const actualizarUsuario = `-- name: ActualizarUsuario :execrows
 UPDATE usuarios_empresa
-   SET nombres = $1, apellidos = $2, tipo_documento = $3,
-       numero_documento = $4, telefono = $5, roles = $6,
-       todos_establecimientos = $7, estado = $8, version = $9,
-       actualizado_en = now(), actualizado_por = $10
- WHERE id = $11
+   SET email = $1, nombres = $2, apellidos = $3, tipo_documento = $4,
+       numero_documento = $5, telefono = $6, roles = $7,
+       todos_establecimientos = $8, estado = $9, version = $10,
+       actualizado_en = now(), actualizado_por = $11
+ WHERE id = $12
 `
 
 type ActualizarUsuarioParams struct {
+	Email                 string
 	Nombres               string
 	Apellidos             string
 	TipoDocumento         pgtype.Text
@@ -35,8 +36,10 @@ type ActualizarUsuarioParams struct {
 	ID                    string
 }
 
+// email: solo lo cambia el reconciliador (copia del IdP, design §6.4); los comandos guardan el actual.
 func (q *Queries) ActualizarUsuario(ctx context.Context, arg ActualizarUsuarioParams) (int64, error) {
 	result, err := q.db.Exec(ctx, actualizarUsuario,
+		arg.Email,
 		arg.Nombres,
 		arg.Apellidos,
 		arg.TipoDocumento,
