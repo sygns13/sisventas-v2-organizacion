@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -374,5 +375,42 @@ func TestService_SDL(t *testing.T) {
 		if !strings.Contains(sdl, linea) || !strings.Contains(string(contrato), linea) {
 			t.Errorf("SDL sin %q", linea)
 		}
+	}
+}
+
+// Los lotes de las listas no dependen de la espera del DataLoader (CI lenta
+// o -race): con 1 ns, igual una llamada por nivel.
+func TestLotes_SinDependerDelTiempo(t *testing.T) {
+	defer graphqlapi.ConEsperaLote(time.Nanosecond)()
+	s := nuevo(t)
+	r := s.consultar(s.admin(tenantA), `{
+	  usuariosEmpresa(tamano: 20) { items { tipoDocumento { codigo } establecimientos { ubigeo { nombre } } } }
+	}`, nil)
+	if len(r.Errors) > 0 {
+		t.Fatalf("errores: %+v", r.Errors)
+	}
+	reps := []any{}
+	for _, id := range []uuid.UUID{estA, estA2, estB} {
+		reps = append(reps, map[string]any{"__typename": "Establecimiento", "id": id.String()})
+	}
+	for i := range 10 {
+		reps = append(reps, map[string]any{"__typename": "UsuarioEmpresa", "id": fmt.Sprintf("sub-a-%02d", i)})
+	}
+	r = s.consultar(s.admin(tenantA), `query($r: [_Any!]!) { _entities(representations: $r) {
+	  ... on Establecimiento { ubigeo { nombre } }
+	  ... on UsuarioEmpresa { tipoDocumento { codigo } establecimientos { ubigeo { nombre } } } } }`, map[string]any{"r": reps})
+	if len(r.Errors) > 0 {
+		t.Fatalf("errores: %+v", r.Errors)
+	}
+	for metodo, want := range map[string]int{
+		"EstablecimientosDeUsuarios": 2, "TiposDocumentoPorCodigo": 2, "EstablecimientosPorID": 1, "UsuariosPorID": 1,
+	} {
+		if n := s.mem.Llamadas(metodo); n != want {
+			t.Errorf("%s: %d llamadas, se esperaba %d", metodo, n, want)
+		}
+	}
+	// Ubigeo: página (1) + _entities: establecimientos (1) y los de usuarios (1).
+	if n := s.mem.Llamadas("DistritosPorUbigeo"); n > 3 {
+		t.Errorf("DistritosPorUbigeo: %d llamadas, se esperaban ≤ 3", n)
 	}
 }

@@ -10,6 +10,10 @@ federation:
   filename: generado/federation.go
   package: generado
   version: 2
+  # _entities: una llamada por tipo con todas sus representaciones (GQL-R2, lote determinista), sin
+  # @entityResolver(multi) en el SDL del contrato.
+  options:
+    entity_resolver_multi: true
 model:
   filename: generado/modelos.go
   package: generado

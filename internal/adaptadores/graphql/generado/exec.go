@@ -65,9 +65,9 @@ type ComplexityRoot struct {
 	}
 
 	Entity struct {
-		FindEmpresaByID         func(childComplexity int, id string) int
-		FindEstablecimientoByID func(childComplexity int, id string) int
-		FindUsuarioEmpresaByID  func(childComplexity int, id string) int
+		FindManyEmpresaByIDs         func(childComplexity int, reps []*EmpresaByIDsInput) int
+		FindManyEstablecimientoByIDs func(childComplexity int, reps []*EstablecimientoByIDsInput) int
+		FindManyUsuarioEmpresaByIDs  func(childComplexity int, reps []*UsuarioEmpresaByIDsInput) int
 	}
 
 	Establecimiento struct {
@@ -186,9 +186,9 @@ type EmpresaResolver interface {
 	Ubigeo(ctx context.Context, obj *modelo.Empresa) (*dominio.Distrito, error)
 }
 type EntityResolver interface {
-	FindEmpresaByID(ctx context.Context, id string) (*modelo.Empresa, error)
-	FindEstablecimientoByID(ctx context.Context, id string) (*modelo.Establecimiento, error)
-	FindUsuarioEmpresaByID(ctx context.Context, id string) (*modelo.UsuarioEmpresa, error)
+	FindManyEmpresaByIDs(ctx context.Context, reps []*EmpresaByIDsInput) ([]*modelo.Empresa, error)
+	FindManyEstablecimientoByIDs(ctx context.Context, reps []*EstablecimientoByIDsInput) ([]*modelo.Establecimiento, error)
+	FindManyUsuarioEmpresaByIDs(ctx context.Context, reps []*UsuarioEmpresaByIDsInput) ([]*modelo.UsuarioEmpresa, error)
 }
 type EstablecimientoResolver interface {
 	Ubigeo(ctx context.Context, obj *modelo.Establecimiento) (*dominio.Distrito, error)
@@ -324,39 +324,39 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Empresa.Version(childComplexity), true
 
-	case "Entity.findEmpresaByID":
-		if e.ComplexityRoot.Entity.FindEmpresaByID == nil {
+	case "Entity.findManyEmpresaByIDs":
+		if e.ComplexityRoot.Entity.FindManyEmpresaByIDs == nil {
 			break
 		}
 
-		args, err := ec.field_Entity_findEmpresaByID_args(ctx, rawArgs)
+		args, err := ec.field_Entity_findManyEmpresaByIDs_args(ctx, rawArgs)
 		if err != nil {
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Entity.FindEmpresaByID(childComplexity, args["id"].(string)), true
-	case "Entity.findEstablecimientoByID":
-		if e.ComplexityRoot.Entity.FindEstablecimientoByID == nil {
+		return e.ComplexityRoot.Entity.FindManyEmpresaByIDs(childComplexity, args["reps"].([]*EmpresaByIDsInput)), true
+	case "Entity.findManyEstablecimientoByIDs":
+		if e.ComplexityRoot.Entity.FindManyEstablecimientoByIDs == nil {
 			break
 		}
 
-		args, err := ec.field_Entity_findEstablecimientoByID_args(ctx, rawArgs)
+		args, err := ec.field_Entity_findManyEstablecimientoByIDs_args(ctx, rawArgs)
 		if err != nil {
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Entity.FindEstablecimientoByID(childComplexity, args["id"].(string)), true
-	case "Entity.findUsuarioEmpresaByID":
-		if e.ComplexityRoot.Entity.FindUsuarioEmpresaByID == nil {
+		return e.ComplexityRoot.Entity.FindManyEstablecimientoByIDs(childComplexity, args["reps"].([]*EstablecimientoByIDsInput)), true
+	case "Entity.findManyUsuarioEmpresaByIDs":
+		if e.ComplexityRoot.Entity.FindManyUsuarioEmpresaByIDs == nil {
 			break
 		}
 
-		args, err := ec.field_Entity_findUsuarioEmpresaByID_args(ctx, rawArgs)
+		args, err := ec.field_Entity_findManyUsuarioEmpresaByIDs_args(ctx, rawArgs)
 		if err != nil {
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Entity.FindUsuarioEmpresaByID(childComplexity, args["id"].(string)), true
+		return e.ComplexityRoot.Entity.FindManyUsuarioEmpresaByIDs(childComplexity, args["reps"].([]*UsuarioEmpresaByIDsInput)), true
 
 	case "Establecimiento.activo":
 		if e.ComplexityRoot.Establecimiento.Activo == nil {
@@ -857,7 +857,11 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 	opCtx := graphql.GetOperationContext(ctx)
 	ec := newExecutionContext(opCtx, e, make(chan graphql.DeferredResult))
 	inputUnmarshalers := func() *graphql.InputUnmarshalerIndex {
-		return graphql.NewInputUnmarshalerIndex()
+		return graphql.NewInputUnmarshalerIndex(
+			graphql.NewInputUnmarshaler("EmpresaByIDsInput", ec.unmarshalInputEmpresaByIDsInput),
+			graphql.NewInputUnmarshaler("EstablecimientoByIDsInput", ec.unmarshalInputEstablecimientoByIDsInput),
+			graphql.NewInputUnmarshaler("UsuarioEmpresaByIDsInput", ec.unmarshalInputUsuarioEmpresaByIDsInput),
+		)
 	}
 	first := true
 
@@ -1126,11 +1130,23 @@ scalar Decimal
 # a union of all types that use the @key directive
 union _Entity = Empresa | Establecimiento | UsuarioEmpresa
 
+input EmpresaByIDsInput {
+	ID: ID!
+}
+
+input EstablecimientoByIDsInput {
+	ID: ID!
+}
+
+input UsuarioEmpresaByIDsInput {
+	ID: ID!
+}
+
 # fake type to build resolver interfaces for users to implement
 type Entity {
-	findEmpresaByID(id: ID!,): Empresa!
-	findEstablecimientoByID(id: ID!,): Establecimiento!
-	findUsuarioEmpresaByID(id: ID!,): UsuarioEmpresa!
+	findManyEmpresaByIDs(reps: [EmpresaByIDsInput]!): [Empresa]
+	findManyEstablecimientoByIDs(reps: [EstablecimientoByIDsInput]!): [Establecimiento]
+	findManyUsuarioEmpresaByIDs(reps: [UsuarioEmpresaByIDsInput]!): [UsuarioEmpresa]
 }
 
 type _Service {
@@ -1487,45 +1503,45 @@ func (ec *executionContext) childFields___Type(ctx context.Context, field graphq
 
 // region    ***************************** args.gotpl *****************************
 
-func (ec *executionContext) field_Entity_findEmpresaByID_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+func (ec *executionContext) field_Entity_findManyEmpresaByIDs_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNID2string(ctx, v)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "reps",
+		func(ctx context.Context, v any) ([]*EmpresaByIDsInput, error) {
+			return ec.unmarshalNEmpresaByIDsInput2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐEmpresaByIDsInput(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["id"] = arg0
+	args["reps"] = arg0
 	return args, nil
 }
 
-func (ec *executionContext) field_Entity_findEstablecimientoByID_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+func (ec *executionContext) field_Entity_findManyEstablecimientoByIDs_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNID2string(ctx, v)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "reps",
+		func(ctx context.Context, v any) ([]*EstablecimientoByIDsInput, error) {
+			return ec.unmarshalNEstablecimientoByIDsInput2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐEstablecimientoByIDsInput(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["id"] = arg0
+	args["reps"] = arg0
 	return args, nil
 }
 
-func (ec *executionContext) field_Entity_findUsuarioEmpresaByID_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+func (ec *executionContext) field_Entity_findManyUsuarioEmpresaByIDs_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNID2string(ctx, v)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "reps",
+		func(ctx context.Context, v any) ([]*UsuarioEmpresaByIDsInput, error) {
+			return ec.unmarshalNUsuarioEmpresaByIDsInput2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐUsuarioEmpresaByIDsInput(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["id"] = arg0
+	args["reps"] = arg0
 	return args, nil
 }
 
@@ -2071,27 +2087,27 @@ func (ec *executionContext) fieldContext_Empresa_version(_ context.Context, fiel
 	return graphql.NewScalarFieldContext("Empresa", field, false, false, "Int")
 }
 
-func (ec *executionContext) _Entity_findEmpresaByID(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Entity_findManyEmpresaByIDs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Entity_findEmpresaByID(ctx, field)
+			return ec.fieldContext_Entity_findManyEmpresaByIDs(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Entity().FindEmpresaByID(ctx, fc.Args["id"].(string))
+			return ec.Resolvers.Entity().FindManyEmpresaByIDs(ctx, fc.Args["reps"].([]*EmpresaByIDsInput))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *modelo.Empresa) graphql.Marshaler {
-			return ec.marshalNEmpresa2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEmpresa(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*modelo.Empresa) graphql.Marshaler {
+			return ec.marshalOEmpresa2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEmpresa(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
-func (ec *executionContext) fieldContext_Entity_findEmpresaByID(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Entity_findManyEmpresaByIDs(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Entity",
 		Field:      field,
@@ -2108,34 +2124,34 @@ func (ec *executionContext) fieldContext_Entity_findEmpresaByID(ctx context.Cont
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Entity_findEmpresaByID_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Entity_findManyEmpresaByIDs_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
 	return fc, nil
 }
 
-func (ec *executionContext) _Entity_findEstablecimientoByID(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Entity_findManyEstablecimientoByIDs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Entity_findEstablecimientoByID(ctx, field)
+			return ec.fieldContext_Entity_findManyEstablecimientoByIDs(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Entity().FindEstablecimientoByID(ctx, fc.Args["id"].(string))
+			return ec.Resolvers.Entity().FindManyEstablecimientoByIDs(ctx, fc.Args["reps"].([]*EstablecimientoByIDsInput))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *modelo.Establecimiento) graphql.Marshaler {
-			return ec.marshalNEstablecimiento2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEstablecimiento(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*modelo.Establecimiento) graphql.Marshaler {
+			return ec.marshalOEstablecimiento2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEstablecimiento(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
-func (ec *executionContext) fieldContext_Entity_findEstablecimientoByID(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Entity_findManyEstablecimientoByIDs(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Entity",
 		Field:      field,
@@ -2152,34 +2168,34 @@ func (ec *executionContext) fieldContext_Entity_findEstablecimientoByID(ctx cont
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Entity_findEstablecimientoByID_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Entity_findManyEstablecimientoByIDs_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
 	return fc, nil
 }
 
-func (ec *executionContext) _Entity_findUsuarioEmpresaByID(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Entity_findManyUsuarioEmpresaByIDs(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Entity_findUsuarioEmpresaByID(ctx, field)
+			return ec.fieldContext_Entity_findManyUsuarioEmpresaByIDs(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Entity().FindUsuarioEmpresaByID(ctx, fc.Args["id"].(string))
+			return ec.Resolvers.Entity().FindManyUsuarioEmpresaByIDs(ctx, fc.Args["reps"].([]*UsuarioEmpresaByIDsInput))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *modelo.UsuarioEmpresa) graphql.Marshaler {
-			return ec.marshalNUsuarioEmpresa2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐUsuarioEmpresa(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*modelo.UsuarioEmpresa) graphql.Marshaler {
+			return ec.marshalOUsuarioEmpresa2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐUsuarioEmpresa(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
-func (ec *executionContext) fieldContext_Entity_findUsuarioEmpresaByID(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Entity_findManyUsuarioEmpresaByIDs(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Entity",
 		Field:      field,
@@ -2196,7 +2212,7 @@ func (ec *executionContext) fieldContext_Entity_findUsuarioEmpresaByID(ctx conte
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Entity_findUsuarioEmpresaByID_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Entity_findManyUsuarioEmpresaByIDs_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -5318,6 +5334,132 @@ func (ec *executionContext) fieldContext___Type_isOneOf(_ context.Context, field
 
 // region    **************************** input.gotpl *****************************
 
+func (ec *executionContext) unmarshalInputEmpresaByIDsInput(ctx context.Context, obj any) (EmpresaByIDsInput, error) {
+	var it EmpresaByIDsInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"ID"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "ID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("ID"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalEmpresaByIDsInput unmarshals raw into the EmpresaByIDsInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalEmpresaByIDsInput(ctx context.Context, raw any) (EmpresaByIDsInput, error) {
+	var out EmpresaByIDsInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "EmpresaByIDsInput", raw, &out)
+	return out, err
+}
+
+func (ec *executionContext) unmarshalInputEstablecimientoByIDsInput(ctx context.Context, obj any) (EstablecimientoByIDsInput, error) {
+	var it EstablecimientoByIDsInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"ID"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "ID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("ID"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalEstablecimientoByIDsInput unmarshals raw into the EstablecimientoByIDsInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalEstablecimientoByIDsInput(ctx context.Context, raw any) (EstablecimientoByIDsInput, error) {
+	var out EstablecimientoByIDsInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "EstablecimientoByIDsInput", raw, &out)
+	return out, err
+}
+
+func (ec *executionContext) unmarshalInputUsuarioEmpresaByIDsInput(ctx context.Context, obj any) (UsuarioEmpresaByIDsInput, error) {
+	var it UsuarioEmpresaByIDsInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"ID"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "ID":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("ID"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalUsuarioEmpresaByIDsInput unmarshals raw into the UsuarioEmpresaByIDsInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalUsuarioEmpresaByIDsInput(ctx context.Context, raw any) (UsuarioEmpresaByIDsInput, error) {
+	var out UsuarioEmpresaByIDsInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "UsuarioEmpresaByIDsInput", raw, &out)
+	return out, err
+}
+
 // endregion **************************** input.gotpl *****************************
 
 // region    ************************** interface.gotpl ***************************
@@ -5534,23 +5676,23 @@ func (ec *executionContext) _Entity(ctx context.Context, sel ast.SelectionSet) g
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Entity")
-		case "findEmpresaByID":
+		case "findManyEmpresaByIDs":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
-					return ec._Entity_findEmpresaByID(ctx, field)
+					return ec._Entity_findManyEmpresaByIDs(ctx, field)
 				})
-		case "findEstablecimientoByID":
+		case "findManyEstablecimientoByIDs":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
-					return ec._Entity_findEstablecimientoByID(ctx, field)
+					return ec._Entity_findManyEstablecimientoByIDs(ctx, field)
 				})
-		case "findUsuarioEmpresaByID":
+		case "findManyUsuarioEmpresaByIDs":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
-					return ec._Entity_findUsuarioEmpresaByID(ctx, field)
+					return ec._Entity_findManyUsuarioEmpresaByIDs(ctx, field)
 				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -6769,6 +6911,20 @@ func (ec *executionContext) marshalNEmpresa2ᚖgithubᚗcomᚋsygns13ᚋsisventa
 	return ec._Empresa(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNEmpresaByIDsInput2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐEmpresaByIDsInput(ctx context.Context, v any) ([]*EmpresaByIDsInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*EmpresaByIDsInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalOEmpresaByIDsInput2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐEmpresaByIDsInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
 func (ec *executionContext) marshalNEstablecimiento2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEstablecimientoᚄ(ctx context.Context, sel ast.SelectionSet, v []*modelo.Establecimiento) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -6791,6 +6947,20 @@ func (ec *executionContext) marshalNEstablecimiento2ᚖgithubᚗcomᚋsygns13ᚋ
 		return graphql.Null
 	}
 	return ec._Establecimiento(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNEstablecimientoByIDsInput2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐEstablecimientoByIDsInput(ctx context.Context, v any) ([]*EstablecimientoByIDsInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*EstablecimientoByIDsInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalOEstablecimientoByIDsInput2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐEstablecimientoByIDsInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalNEstadoUsuario2string(ctx context.Context, v any) (string, error) {
@@ -7044,6 +7214,20 @@ func (ec *executionContext) marshalNUsuarioEmpresa2ᚖgithubᚗcomᚋsygns13ᚋs
 		return graphql.Null
 	}
 	return ec._UsuarioEmpresa(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNUsuarioEmpresaByIDsInput2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐUsuarioEmpresaByIDsInput(ctx context.Context, v any) ([]*UsuarioEmpresaByIDsInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*UsuarioEmpresaByIDsInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalOUsuarioEmpresaByIDsInput2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐUsuarioEmpresaByIDsInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) marshalNUsuarioEmpresaPagina2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐUsuarioEmpresaPagina(ctx context.Context, sel ast.SelectionSet, v *modelo.UsuarioEmpresaPagina) graphql.Marshaler {
@@ -7449,6 +7633,62 @@ func (ec *executionContext) marshalODate2ᚖstring(ctx context.Context, sel ast.
 	return res
 }
 
+func (ec *executionContext) marshalOEmpresa2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEmpresa(ctx context.Context, sel ast.SelectionSet, v []*modelo.Empresa) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalOEmpresa2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEmpresa(ctx, sel, v[i])
+	})
+
+	return ret
+}
+
+func (ec *executionContext) marshalOEmpresa2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEmpresa(ctx context.Context, sel ast.SelectionSet, v *modelo.Empresa) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._Empresa(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOEmpresaByIDsInput2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐEmpresaByIDsInput(ctx context.Context, v any) (*EmpresaByIDsInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputEmpresaByIDsInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOEstablecimiento2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEstablecimiento(ctx context.Context, sel ast.SelectionSet, v []*modelo.Establecimiento) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalOEstablecimiento2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEstablecimiento(ctx, sel, v[i])
+	})
+
+	return ret
+}
+
+func (ec *executionContext) marshalOEstablecimiento2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐEstablecimiento(ctx context.Context, sel ast.SelectionSet, v *modelo.Establecimiento) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._Establecimiento(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOEstablecimientoByIDsInput2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐEstablecimientoByIDsInput(ctx context.Context, v any) (*EstablecimientoByIDsInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputEstablecimientoByIDsInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalOInt2ᚖint(ctx context.Context, v any) (*int, error) {
 	if v == nil {
 		return nil, nil
@@ -7539,11 +7779,32 @@ func (ec *executionContext) marshalOTipoDocumentoIdentidad2ᚖgithubᚗcomᚋsyg
 	return ec._TipoDocumentoIdentidad(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalOUsuarioEmpresa2ᚕᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐUsuarioEmpresa(ctx context.Context, sel ast.SelectionSet, v []*modelo.UsuarioEmpresa) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalOUsuarioEmpresa2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐUsuarioEmpresa(ctx, sel, v[i])
+	})
+
+	return ret
+}
+
 func (ec *executionContext) marshalOUsuarioEmpresa2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋmodeloᚐUsuarioEmpresa(ctx context.Context, sel ast.SelectionSet, v *modelo.UsuarioEmpresa) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
 	}
 	return ec._UsuarioEmpresa(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOUsuarioEmpresaByIDsInput2ᚖgithubᚗcomᚋsygns13ᚋsisventasᚑv2ᚑorganizacionᚋinternalᚋadaptadoresᚋgraphqlᚋgeneradoᚐUsuarioEmpresaByIDsInput(ctx context.Context, v any) (*UsuarioEmpresaByIDsInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputUsuarioEmpresaByIDsInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalO_Entity2githubᚗcomᚋ99designsᚋgqlgenᚋpluginᚋfederationᚋfedruntimeᚐEntity(ctx context.Context, sel ast.SelectionSet, v fedruntime.Entity) graphql.Marshaler {
