@@ -8,6 +8,9 @@ vars:
   # Montaje para contenedores de herramientas: sisventas-v2/ completo (go.mod: replace => ../libs-go).
   RAIZ: "{{.ROOT_DIR}}/.."
   GOCACHE_VOL: -v sv-gomodcache:/go/pkg/mod -v sv-gobuildcache:/root/.cache/go-build
+  # Plugins de task proto:gen (protoc-gen-go = versión de google.golang.org/protobuf en go.mod).
+  PROTOC_GEN_GO: v1.36.12
+  PROTOC_GEN_GO_GRPC: v1.6.2
 
 tasks:
   default:
@@ -50,12 +53,23 @@ tasks:
     cmds: [go test -count=1 ./internal/catalogos]
 
   contratos:sync:
-    desc: "Copia los JSON Schema de eventos de ../contratos/eventos → contratos/eventos con manifiesto SHA-256 (R196)"
+    desc: "Copia los JSON Schema de eventos (../contratos/eventos → contratos/eventos, R196) y el proto (../contratos/proto/sv/organizacion → contratos/proto) con manifiesto SHA-256"
     cmds: [go run ./cmd/contratos]
 
   contratos:verificar:
-    desc: Copia de esquemas de eventos contra su manifiesto e igual a contratos (si está el repo)
-    cmds: [go test -count=1 ./internal/contratos]
+    desc: Copias de esquemas y proto contra su manifiesto e iguales a contratos (si está el repo); stubs gRPC al día con el proto
+    cmds: [go test -count=1 ./internal/contratos ./internal/adaptadores/grpc/pb]
+
+  proto:gen:
+    desc: Regenera los stubs gRPC (internal/adaptadores/grpc/pb) desde contratos/proto con buf y plugins locales (contenedor)
+    cmds:
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}:/src" {{.GOCACHE_VOL}} -v sv-gobin:/go/bin -e GOFLAGS=-buildvcs=false -w /src {{.SV_IMG_GO}}
+        sh -c "go install github.com/bufbuild/buf/cmd/buf@v{{.SV_BUF}} &&
+        go install google.golang.org/protobuf/cmd/protoc-gen-go@{{.PROTOC_GEN_GO}} &&
+        go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@{{.PROTOC_GEN_GO_GRPC}} &&
+        rm -rf internal/adaptadores/grpc/pb/sv && buf generate &&
+        cp contratos/proto/MANIFIESTO.sha256 internal/adaptadores/grpc/pb/PROTO.sha256"
 
   realm:sync:
     desc: "Copia el realm de Keycloak de ../identidad (realm/sisventas.yaml, realm-fgap/aplicar.js) → test/integracion/testdata/identidad con manifiesto SHA-256 (R215)"

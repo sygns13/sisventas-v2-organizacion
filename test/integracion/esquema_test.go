@@ -435,6 +435,33 @@ func TestMfaRequerido_FuncionEntreEmpresas(t *testing.T) {
 	}
 }
 
+// empresas_ids() (00005, T7): la app lista todos los tenants (reconciliador y
+// snapshots "todos") sin ver sus filas; el resto de los roles no la ejecuta.
+func TestEmpresasIDs_Funcion(t *testing.T) {
+	e := nuevoEntorno(t)
+	e.sembrar(t, testkit.TenantA, testkit.TenantB)
+	ctx := t.Context()
+	got, err := sqlc.New(e.app).EmpresasIDs(ctx)
+	if err != nil || len(got) != 2 || got[0] != testkit.TenantA || got[1] != testkit.TenantB {
+		t.Fatalf("empresas_ids = %v, %v", got, err)
+	}
+	err = e.enTenant(ctx, testkit.TenantA, func(tx pgx.Tx) error {
+		var visibles int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM empresas`).Scan(&visibles); err != nil || visibles != 1 {
+			t.Errorf("con la función, la app sigue viendo solo su empresa: %d (%v)", visibles, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for nombre, dsn := range map[string]string{"plataforma": e.bd.Plataforma, "relay": e.bd.Relay} {
+		if _, err := testkit.Pool(t, dsn).Exec(ctx, `SELECT empresas_ids()`); !datos.EsCodigo(err, datos.CodigoSinPrivilegio) {
+			t.Errorf("%s ejecuta empresas_ids(): %v", nombre, err)
+		}
+	}
+}
+
 // Las migraciones del servicio bajan hasta 0 y vuelven a subir (desarrollo),
 // sin tocar las de plataforma.
 func TestMigraciones_Reversibles(t *testing.T) {

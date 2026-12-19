@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -271,7 +272,7 @@ func (c *Cliente) BorrarUsuarioCreado(ctx context.Context, id, op string) error 
 		return err
 	}
 	if atributo(u, attrOp) != op {
-		return fmt.Errorf("keycloak: el usuario %s no lo creó la operación %s: no se borra", id, op)
+		return fmt.Errorf("keycloak: usuario %s, operación %s: %w", id, op, aplicacion.ErrOtraOperacion)
 	}
 	_, err = c.hacer(ctx, peticion{op: "borrar usuario", metodo: http.MethodDelete, ruta: "/users/" + esc(id),
 		idempotente: true, ok: []int{http.StatusNotFound}})
@@ -434,4 +435,65 @@ func (c *Cliente) RestablecerOTP(ctx context.Context, id string) error {
 		}
 		u["requiredActions"] = acciones
 	})
+}
+
+// tamanoPaginaMiembros: página de los listados de miembros.
+const tamanoPaginaMiembros = 100
+
+type miembroRep struct {
+	ID      string `json:"id"`
+	Email   string `json:"email"`
+	Enabled bool   `json:"enabled"`
+}
+
+// paginarMiembros recorre un listado de usuarios paginado (first/max).
+func (c *Cliente) paginarMiembros(ctx context.Context, op, ruta string, fn func(m miembroRep)) error {
+	for primero := 0; ; primero += tamanoPaginaMiembros {
+		var ms []miembroRep
+		if _, err := c.hacer(ctx, peticion{op: op, metodo: http.MethodGet, idempotente: true, salida: &ms,
+			ruta: ruta + "?briefRepresentation=true&first=" + strconv.Itoa(primero) + "&max=" + strconv.Itoa(tamanoPaginaMiembros)}); err != nil {
+			return err
+		}
+		for _, m := range ms {
+			fn(m)
+		}
+		if len(ms) < tamanoPaginaMiembros {
+			return nil
+		}
+	}
+}
+
+// MiembrosOrganizacion: miembros de la organización del tenant (id, email y
+// enabled) con sus roles en ella: los grupos rol-* de los que son miembros
+// (R54). Con view-users y view-organizations (R205) los listados no salen
+// filtrados por FGAP.
+func (c *Cliente) MiembrosOrganizacion(ctx context.Context, tenantID uuid.UUID) ([]dominio.MiembroIdP, error) {
+	var out []dominio.MiembroIdP
+	err := c.enOrganizacion(ctx, tenantID, func(org string) error {
+		out = nil
+		indice := map[string]int{}
+		base := "/organizations/" + esc(org)
+		if err := c.paginarMiembros(ctx, "miembros", base+"/members", func(m miembroRep) {
+			indice[m.ID] = len(out)
+			out = append(out, dominio.MiembroIdP{ID: m.ID, Email: m.Email, Habilitado: m.Enabled})
+		}); err != nil {
+			return err
+		}
+		gs, err := c.grupos(ctx, org)
+		if err != nil {
+			return err
+		}
+		for _, rol := range slices.Sorted(maps.Keys(gs)) {
+			if err := c.paginarMiembros(ctx, "miembros del grupo", base+"/groups/"+esc(gs[rol])+"/members", func(m miembroRep) {
+				// Un miembro del grupo que no es de la organización no tiene el rol en ella.
+				if i, ok := indice[m.ID]; ok {
+					out[i].Roles = append(out[i].Roles, rol)
+				}
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return out, err
 }

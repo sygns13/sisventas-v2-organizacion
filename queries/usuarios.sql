@@ -48,8 +48,9 @@ SELECT id, email::text AS email, nombres, apellidos, tipo_documento, numero_docu
 SELECT establecimiento_id FROM usuario_establecimientos WHERE usuario_id = @usuario_id ORDER BY establecimiento_id;
 
 -- name: ActualizarUsuario :execrows
+-- email: solo lo cambia el reconciliador (copia del IdP, design §6.4); los comandos guardan el actual.
 UPDATE usuarios_empresa
-   SET nombres = @nombres, apellidos = @apellidos, tipo_documento = @tipo_documento,
+   SET email = @email, nombres = @nombres, apellidos = @apellidos, tipo_documento = @tipo_documento,
        numero_documento = @numero_documento, telefono = @telefono, roles = @roles,
        todos_establecimientos = @todos_establecimientos, estado = @estado, version = @version,
        actualizado_en = now(), actualizado_por = @actor

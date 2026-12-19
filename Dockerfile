@@ -15,10 +15,13 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY --from=libs-go . /src/libs-go/
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -ldflags="-s -w" -o /out/organizacion ./cmd/organizacion
+    go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/organizacion ./cmd/orgctl
 
 FROM ${SV_IMG_DISTROLESS}
 COPY --from=build /out/organizacion /organizacion
+# orgctl (T7: usuarios reconciliar): docker compose exec organizacion /orgctl usuarios reconciliar
+COPY --from=build /out/orgctl /orgctl
 USER 65532:65532
-EXPOSE 8080
+# 8080 HTTP (Traefik); 9090 gRPC interno (solo sv-internal, sin publicar)
+EXPOSE 8080 9090
 ENTRYPOINT ["/organizacion"]
