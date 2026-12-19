@@ -124,3 +124,23 @@ func TestCopiaProto(t *testing.T) {
 		t.Errorf("%s difiere de contratos/proto: ejecutar `task contratos:sync`", archivos[0])
 	}
 }
+
+// La copia del SDL cumple su manifiesto y es la de contratos (si está).
+func TestCopiaGraphQL(t *testing.T) {
+	const copia, fuente = "../../contratos/graphql", "../../../contratos/graphql"
+	if err := GraphQL.Verificar(copia); err != nil {
+		t.Fatal(err)
+	}
+	archivos, err := GraphQL.Archivos(copia)
+	if err != nil || len(archivos) != 1 || archivos[0] != "organizacion.graphql" {
+		t.Fatalf("archivos del SDL: %v, %v", archivos, err)
+	}
+	if _, err := os.Stat(fuente); err != nil {
+		t.Skip("sin ../contratos: se omite la comparación con la fuente")
+	}
+	a, _ := os.ReadFile(filepath.Join(copia, archivos[0]))
+	b, _ := os.ReadFile(filepath.Join(fuente, archivos[0]))
+	if !bytes.Equal(a, b) {
+		t.Errorf("%s difiere de contratos/graphql: ejecutar `task contratos:sync`", archivos[0])
+	}
+}

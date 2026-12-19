@@ -1,0 +1,61 @@
+# gqlgen (ADR-008; Federation v2.5): `task gql:gen` regenera generado/ desde la copia versionada del SDL
+# (contratos/graphql, task contratos:sync). Resolvers a mano en organizacion.resolvers.go (gqlgen conserva
+# su cuerpo); Resolver en resolver.go (gqlgen no lo toca si existe).
+schema:
+  - ../../../contratos/graphql/organizacion.graphql
+exec:
+  filename: generado/exec.go
+  package: generado
+federation:
+  filename: generado/federation.go
+  package: generado
+  version: 2
+model:
+  filename: generado/modelos.go
+  package: generado
+resolver:
+  layout: follow-schema
+  dir: .
+  package: graphqlapi
+  filename_template: "{name}.resolvers.go"
+  type: Resolver
+omit_gqlgen_version_in_file_notice: true
+omit_getters: true
+autobind:
+  - github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/graphql/modelo
+  - github.com/sygns13/sisventas-v2-organizacion/internal/dominio
+models:
+  ID:
+    model: github.com/99designs/gqlgen/graphql.ID
+  Int:
+    model: github.com/99designs/gqlgen/graphql.Int
+  Date:
+    model: github.com/99designs/gqlgen/graphql.String
+  Decimal:
+    model: github.com/99designs/gqlgen/graphql.String
+  DateTime:
+    model: github.com/sygns13/sisventas-v2-organizacion/internal/adaptadores/graphql/modelo.DateTime
+  FormatoImpresion:
+    model: github.com/99designs/gqlgen/graphql.String
+  EstadoUsuario:
+    model: github.com/99designs/gqlgen/graphql.String
+  TipoDocumentoIdentidad:
+    model: github.com/sygns13/sisventas-v2-organizacion/internal/dominio.TipoDocumento
+  ModulosEmpresa:
+    model: github.com/sygns13/sisventas-v2-organizacion/internal/dominio.Modulos
+  PreferenciasEmpresa:
+    model: github.com/sygns13/sisventas-v2-organizacion/internal/dominio.Preferencias
+  Empresa:
+    fields:
+      ubigeo: { resolver: true }
+  Establecimiento:
+    fields:
+      ubigeo: { resolver: true }
+  # Datos personales: requieren usuarios:gestionar también por _entities (decisión de T8).
+  UsuarioEmpresa:
+    fields:
+      email: { resolver: true }
+      tipoDocumento: { resolver: true }
+      numeroDocumento: { resolver: true }
+      telefono: { resolver: true }
+      establecimientos: { resolver: true }

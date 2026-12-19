@@ -53,12 +53,27 @@ tasks:
     cmds: [go test -count=1 ./internal/catalogos]
 
   contratos:sync:
-    desc: "Copia los JSON Schema de eventos (../contratos/eventos → contratos/eventos, R196) y el proto (../contratos/proto/sv/organizacion → contratos/proto) con manifiesto SHA-256"
+    desc: "Copia los JSON Schema de eventos (../contratos/eventos → contratos/eventos, R196), el proto (../contratos/proto/sv/organizacion → contratos/proto) y el SDL GraphQL (../contratos/graphql/organizacion.graphql → contratos/graphql) con manifiesto SHA-256"
     cmds: [go run ./cmd/contratos]
 
   contratos:verificar:
-    desc: Copias de esquemas y proto contra su manifiesto e iguales a contratos (si está el repo); stubs gRPC al día con el proto
-    cmds: [go test -count=1 ./internal/contratos ./internal/adaptadores/grpc/pb]
+    desc: Copias de esquemas, proto y SDL contra su manifiesto e iguales a contratos (si está el repo); stubs gRPC y código GraphQL al día
+    cmds: [go test -count=1 ./internal/contratos ./internal/adaptadores/grpc/pb ./internal/adaptadores/graphql/generado]
+
+  gql:gen:
+    desc: Regenera el subgrafo GraphQL (internal/adaptadores/graphql/generado y los stubs de resolvers.go) desde contratos/graphql con gqlgen (go tool)
+    dir: internal/adaptadores/graphql
+    cmds: [go tool gqlgen generate --config gqlgen.yml]
+
+  gql:componer:
+    desc: "Composición offline del subgrafo con wgc (ADR-008, 13 T1; Node ≥ 22); salida en bin/supergrafo.json"
+    dir: internal/adaptadores/graphql
+    env:
+      DISABLE_UPDATE_CHECK: "true"
+      COSMO_TELEMETRY_DISABLED: "true"
+    cmds:
+      - mkdir -p ../../../bin
+      - npx --yes wgc@0.136.6 router compose -i compose.yaml -o ../../../bin/supergrafo.json
 
   proto:gen:
     desc: Regenera los stubs gRPC (internal/adaptadores/grpc/pb) desde contratos/proto con buf y plugins locales (contenedor)

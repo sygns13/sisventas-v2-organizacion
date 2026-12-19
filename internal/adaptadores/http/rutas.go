@@ -1,6 +1,7 @@
 // Package httpapi expone los comandos REST del servicio
 // (contratos/openapi/organizacion.v1.yaml, design §3.1) con errores RFC 9457.
-// Las lecturas van por el subgrafo GraphQL (T8).
+// Las lecturas van por el subgrafo GraphQL (T8), montado en POST /graphql
+// con la misma autenticación (Opciones.GraphQL).
 package httpapi
 
 import (
@@ -29,7 +30,16 @@ type Opciones struct {
 	Idempotencia func(http.Handler) http.Handler
 	// Organizacion: casos de uso (aplicacion.NuevoServicio) (obligatorio).
 	Organizacion Organizacion
+	// GraphQL: subgrafo de lectura (graphqlapi.Handler), en POST
+	// RutaGraphQL detrás de Autenticacion y RequiereEmpresa; fuera de
+	// Prefijo, así que Traefik no lo expone (solo lo llama el router).
+	// nil = sin subgrafo.
+	GraphQL http.Handler
 }
+
+// RutaGraphQL: routing_url del subgrafo en el supergrafo
+// (http://organizacion:8080/graphql).
+const RutaGraphQL = "/graphql"
 
 // Rutas registra las rutas del servicio en r (httpx.NewServer). Todo lo que
 // cuelga de Prefijo exige JWT válido y empresa activa (RequiereEmpresa),
@@ -47,6 +57,9 @@ func Rutas(opt Opciones) func(r chi.Router) {
 	configurar := auth.Require(permisos.Configurar)
 	gestionar := auth.Require(permisos.GestionarUsuarios)
 	return func(r chi.Router) {
+		if opt.GraphQL != nil {
+			r.With(opt.Autenticacion, RequiereEmpresa).Post(RutaGraphQL, opt.GraphQL.ServeHTTP)
+		}
 		r.Route(Prefijo, func(r chi.Router) {
 			r.Use(opt.Autenticacion, RequiereEmpresa)
 			// Antes de las subrutas: chi copia el manejador a los subrouters.

@@ -93,6 +93,8 @@ func DiferenciaRoles(antes, despues []string) (agregar, quitar []string) {
 // TipoDocumento: fila del catálogo SUNAT 06 (tipos_documento_identidad).
 type TipoDocumento struct {
 	Codigo      string
+	Abreviatura string
+	Descripcion string
 	LongitudMin *int
 	LongitudMax *int
 	SoloDigitos bool
