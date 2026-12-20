@@ -156,6 +156,27 @@ clients:
     # kc-admin-api: obligatorio para que una cuenta de servicio use la Admin API con FGAP v2 (spike b)
     defaultClientScopes: [basic, service_account, sv-aud, kc-admin-api]
     optionalClientScopes: []
+  # sv-orgctl (03 T9, R153): sesión platform-admin de orgctl por Device Authorization Grant (RFC 8628). Público, sin
+  # navegador propio: el operador abre la URL de verificación e inicia sesión con browser-sv (TOTP siempre para
+  # platform-admin). El token solo autoriza al operador; las llamadas a la Admin API las hace svc-organizacion.
+  - clientId: sv-orgctl
+    name: orgctl
+    description: CLI de plataforma de Organización (03). Público, Device Authorization Grant
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    consentRequired: false
+    fullScopeAllowed: false
+    protocol: openid-connect
+    attributes:
+      oauth2.device.authorization.grant.enabled: "true"
+      oidc.ciba.grant.enabled: "false"
+      access.token.lifespan: "300"
+    defaultClientScopes: [acr, basic, sv-aud, sv-roles]
+    optionalClientScopes: []
   - clientId: svc-facturacion
     name: svc-facturacion
     description: Facturación (11), batch sin usuario
@@ -319,6 +340,9 @@ clientScopes:
 scopeMappings:
   - client: sisventas-spa
     roles: [platform-admin]
+  # sv-orgctl: solo platform-admin (orgctl rechaza cualquier otro token, 03 T9)
+  - client: sv-orgctl
+    roles: [platform-admin]
 clientScopeMappings:
   sisventas-api:
     - client: sisventas-spa
@@ -332,9 +356,10 @@ clientScopeMappings:
     - client: svc-migracion
       roles: [query-users, query-groups, query-organizations, query-clients, view-users, view-organizations]
     # svc-organizacion (03 T6): view-users y view-organizations para buscar por email (R58), hallar la organización y,
-    # en T7, listar miembros (reconciliador). No suman permisos: FGAP ya le da view sobre todo el tipo (R205)
+    # en T7, listar miembros (reconciliador). No suman permisos: FGAP ya le da view sobre todo el tipo (R205).
+    # query-clients (03 T9): orgctl busca sisventas-api por clientId para los grupos rol-* (ver el cliente: perm-svc-cliente-api)
     - client: svc-organizacion
-      roles: [query-users, query-groups, query-organizations, view-users, view-organizations]
+      roles: [query-users, query-groups, query-organizations, query-clients, view-users, view-organizations]
 
 # --- Cuenta de servicio de svc-organizacion: roles query-* de realm-management (acceso base a las búsquedas) y view-*
 # (los listados filtrados por FGAP salen vacíos, spike b; R205); modificar lo dan los permisos FGAP v2 de realm-fgap/, R47 ---
@@ -343,7 +368,7 @@ users:
     enabled: true
     serviceAccountClientId: svc-organizacion
     clientRoles:
-      realm-management: [query-users, query-groups, query-organizations, view-users, view-organizations]
+      realm-management: [query-users, query-groups, query-organizations, query-clients, view-users, view-organizations]
   # svc-migracion (02 T7): igual que svc-organizacion; los permisos FGAP v2 en realm-fgap/ (R147)
   - username: service-account-svc-migracion
     enabled: true

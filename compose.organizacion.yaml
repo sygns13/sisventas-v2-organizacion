@@ -64,6 +64,36 @@ services:
       start_period: 10s
     mem_limit: 128m
 
+  # orgctl empresa crear (03 T9, R236): job de un solo uso con la imagen del servicio, perfil propio (no arranca
+  # con `up`). Rol organizacion_plataforma (BYPASSRLS, solo orgctl, nunca el servicio) y svc-organizacion; la
+  # sesión platform-admin es por device grant con el cliente sv-orgctl (R235). Solo sv-internal.
+  # Correr: `task orgctl -- empresa crear --ruc …` (este repo; requiere `task up` antes, para la imagen).
+  orgctl:
+    image: sisventas-v2/organizacion:local
+    pull_policy: never
+    profiles: [orgctl]
+    entrypoint: ["/orgctl"]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SV_ENV: ${SV_ENV:-local}
+      SV_VERSION: local
+      SV_OTEL_ENDPOINT: http://otel-collector:4317
+      SV_IDP_ISSUER: https://auth.${SV_DOMINIO:-sisventas.localhost}/realms/sisventas
+      SV_IDP_JWKS_URL: http://keycloak:8080/realms/sisventas/protocol/openid-connect/certs
+      SV_KC_URL: http://keycloak:8080
+      SV_KC_CLIENT_SECRET: ${SV_IDP_CLIENT_ORGANIZACION_SECRET:?falta plataforma/.env}
+      SV_KC_REDIRECT_URI: https://app.${SV_DOMINIO:-sisventas.localhost}/
+      SV_KC_INVITACION_VIGENCIA: ${SV_KC_INVITACION_VIGENCIA:-72h}
+      SV_SMTP_HOST: ${SV_SMTP_HOST:?falta plataforma/.env}
+      SV_SMTP_PORT: ${SV_SMTP_PORT:?falta plataforma/.env}
+      SV_SMTP_FROM: ${SV_SMTP_FROM:?falta plataforma/.env}
+      SV_PG_DSN_PLATAFORMA: postgres://organizacion_plataforma:${SV_PG_ORGANIZACION_PLATAFORMA_PASSWORD:?falta plataforma/.env}@postgres:5432/organizacion?sslmode=disable
+    networks: [sv-internal]
+    mem_limit: 64m
+
 networks:
   sv-edge:
     name: sv-edge

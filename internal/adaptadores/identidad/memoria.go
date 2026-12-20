@@ -38,6 +38,8 @@ type Memoria struct {
 	sinGrupo       map[uuid.UUID][]string // roles sin grupo rol-* por tenant
 	sinOrg         map[uuid.UUID]bool     // tenants sin organización (QuitarOrganizacion)
 	fallos         map[string]error
+	orgs           map[string]aplicacion.OrganizacionIdP // alta (T9): alias → organización
+	grupos         map[uuid.UUID][]string                // alta (T9): grupos rol-* creados
 	llamadas       int
 	Fallo          error
 }

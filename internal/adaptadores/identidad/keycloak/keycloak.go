@@ -315,8 +315,11 @@ func (c *Cliente) CambiarRoles(ctx context.Context, tenantID uuid.UUID, id strin
 			if !ok {
 				return fmt.Errorf("%w: %s", aplicacion.ErrRolSinGrupo, r)
 			}
+			// 409 = ya es miembro (KC 26.8): el PUT se reintenta y el alta se
+			// reanuda, así que "ya estaba" es éxito.
 			if _, err := c.hacer(ctx, peticion{op: "agregar a grupo", metodo: http.MethodPut, idempotente: true,
-				ruta: "/organizations/" + esc(org) + "/groups/" + esc(g) + "/members/" + esc(id)}); err != nil {
+				ruta: "/organizations/" + esc(org) + "/groups/" + esc(g) + "/members/" + esc(id),
+				ok:   []int{http.StatusConflict}}); err != nil {
 				return err
 			}
 		}

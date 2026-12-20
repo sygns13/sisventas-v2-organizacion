@@ -103,6 +103,14 @@ tasks:
     desc: Construye y levanta el servicio en el stack local (requiere `task up:identidad` y `task db:roles-plataforma` en plataforma; o todo junto con `task up:organizacion` allí)
     cmds: ['task -d ../plataforma servicio:up SVC={{.SVC}}']
 
+  orgctl:
+    desc: "orgctl como job del compose (perfil orgctl, sv-internal, rol _plataforma; R236): task orgctl -- empresa crear --ruc … (requiere `task up`)"
+    interactive: true
+    cmds:
+      - >-
+        docker compose -p sisventas-v2-orgctl --env-file ../plataforma/versions.env --env-file ../plataforma/.env
+        -f compose.organizacion.yaml --profile orgctl run --rm orgctl {{.CLI_ARGS}}
+
   logs:
     desc: Logs del contenedor
     interactive: true
@@ -110,4 +118,4 @@ tasks:
 
   e2e:
     desc: "Punta a punta por Traefik: 401 en el borde, token real llega al servicio, catálogos cargados (T11 la amplía)"
-    cmds: [go test -tags e2e -count=1 -v ./test/e2e]
+    cmds: ['go test -tags e2e -count=1 -v {{.CLI_ARGS}} ./test/e2e']

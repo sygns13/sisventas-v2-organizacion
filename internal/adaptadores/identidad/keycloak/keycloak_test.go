@@ -298,6 +298,9 @@ func TestCambiarRoles_Grupos(t *testing.T) {
 		case "PUT /organizations/" + orgA + "/groups/g-vend/members/" + usuario:
 			w.WriteHeader(http.StatusNoContent)
 			return true
+		case "PUT /organizations/" + orgA + "/groups/g-caj/members/" + usuario:
+			w.WriteHeader(http.StatusConflict) // ya era miembro: éxito
+			return true
 		case "DELETE /organizations/" + orgA + "/groups/g-caj/members/" + usuario:
 			w.WriteHeader(http.StatusNotFound) // no era miembro: éxito
 			return true
@@ -306,6 +309,9 @@ func TestCambiarRoles_Grupos(t *testing.T) {
 	})
 	if err := c.CambiarRoles(t.Context(), tenantA, usuario, []string{"vendedor"}, []string{"cajero", "almacenero"}); err != nil {
 		t.Fatal(err)
+	}
+	if err := c.CambiarRoles(t.Context(), tenantA, usuario, []string{"cajero"}, nil); err != nil {
+		t.Fatalf("ya miembro: %v", err)
 	}
 	if err := c.CambiarRoles(t.Context(), tenantA, usuario, []string{"almacenero"}, nil); !errors.Is(err, aplicacion.ErrRolSinGrupo) {
 		t.Fatalf("%v", err)
