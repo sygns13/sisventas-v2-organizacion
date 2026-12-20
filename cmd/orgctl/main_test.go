@@ -30,6 +30,10 @@ type entornoPrueba struct {
 	repErr      error
 	repTenants  []uuid.UUID
 	reconcilios int
+	snapN       int
+	snapErr     error
+	snapTenants []uuid.UUID
+	snapshots   int
 }
 
 func (p *entornoPrueba) entorno() entorno {
@@ -52,6 +56,11 @@ func (p *entornoPrueba) entorno() entorno {
 			p.repTenants = ts
 			return p.repRes, p.repOK, p.repErr
 		},
+		snapshots: func(_ context.Context, ts []uuid.UUID) (int, error) {
+			p.snapshots++
+			p.snapTenants = ts
+			return p.snapN, p.snapErr
+		},
 	}
 }
 
@@ -67,7 +76,8 @@ var argsAlta = []string{"empresa", "crear", "--ruc", "20131312955", "--razon-soc
 
 func TestUso(t *testing.T) {
 	for _, args := range [][]string{nil, {"usuarios"}, {"empresa"}, {"empresa", "borrar"},
-		{"usuarios", "reconciliar", "-tenant", "x"}, {"empresa", "crear", "--no-existe"}, {"empresa", "crear", "sobra"}} {
+		{"usuarios", "reconciliar", "-tenant", "x"}, {"empresa", "crear", "--no-existe"}, {"empresa", "crear", "sobra"},
+		{"snapshots"}, {"snapshots", "solicitar", "-tenant", "x"}, {"snapshots", "solicitar", "sobra"}} {
 		p := &entornoPrueba{}
 		if c, _, errOut := correr(p, args...); c != salidaError || errOut == "" || p.sesiones != 0 {
 			t.Errorf("%v: código %d, stderr %q, sesiones %d", args, c, errOut, p.sesiones)
@@ -177,6 +187,33 @@ func TestUsuariosReconciliar(t *testing.T) {
 	p = &entornoPrueba{errSesion: errSesion}
 	if c, _, _ := correr(p, "usuarios", "reconciliar"); c != salidaError || p.reconcilios != 0 {
 		t.Fatalf("sin sesión no reconcilia: %d", c)
+	}
+}
+
+func TestSnapshotsSolicitar(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	p := &entornoPrueba{snapN: 2}
+	c, out, _ := correr(p, "snapshots", "solicitar", "-tenant", a.String(), "-tenant", b.String())
+	if c != salidaOK || p.sesiones != 1 || p.snapshots != 1 || len(p.snapTenants) != 2 || p.snapTenants[1] != b ||
+		!strings.Contains(out, "snapshots encolados: 2") {
+		t.Fatalf("código %d, %+v\n%s", c, p, out)
+	}
+	p = &entornoPrueba{snapN: 5}
+	if c, out, _ := correr(p, "snapshots", "solicitar"); c != salidaOK || p.snapTenants != nil || !strings.Contains(out, ": 5") {
+		t.Fatalf("todos: código %d, tenants %v\n%s", c, p.snapTenants, out)
+	}
+	p = &entornoPrueba{snapErr: fmt.Errorf("tenant %s: %w", a, dominio.ErrNoEncontrado)}
+	if c, _, errOut := correr(p, "snapshots", "solicitar", "-tenant", a.String()); c != salidaInvalido ||
+		!strings.Contains(errOut, "ninguno") {
+		t.Fatalf("tenant inexistente: %d %s", c, errOut)
+	}
+	p = &entornoPrueba{snapN: 1, snapErr: errors.New("x")}
+	if c, _, errOut := correr(p, "snapshots", "solicitar"); c != salidaError || !strings.Contains(errOut, "encolados antes del error: 1") {
+		t.Fatalf("error: %d %s", c, errOut)
+	}
+	p = &entornoPrueba{errSesion: errSesion}
+	if c, _, _ := correr(p, "snapshots", "solicitar"); c != salidaError || p.snapshots != 0 {
+		t.Fatalf("sin sesión no encola: %d", c)
 	}
 }
 

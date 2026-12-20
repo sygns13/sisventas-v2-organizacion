@@ -3,8 +3,9 @@
 //	orgctl empresa crear --ruc … --razon-social … --direccion … --ubigeo …
 //	    --dueno-email … --dueno-nombres … --dueno-apellidos … [--nombre-comercial …] [--telefono …] [--email …]
 //	orgctl usuarios reconciliar [-tenant <uuid>]...
+//	orgctl snapshots solicitar [-tenant <uuid>]...
 //
-// Ambos piden primero la sesión de un platform-admin (R153) por device grant
+// Todos piden primero la sesión de un platform-admin (R153) por device grant
 // con el cliente sv-orgctl (internal/sesion, R235): orgctl muestra la URL y
 // el código, el operador inicia sesión con TOTP en su navegador.
 //
@@ -25,6 +26,15 @@
 //
 // Toma el mismo bloqueo que la tarea periódica. Salida: 0 sin errores (las
 // diferencias sin resolver se listan), 1 error, 2 bloqueo ocupado.
+//
+// snapshots solicitar (T11, R255) encola un OrganizacionSnapshot por tenant
+// (los pedidos o, sin -tenant, todos) con el caso de uso del gRPC
+// SolicitarSnapshots y la misma configuración, dentro del contenedor del
+// servicio (el relay los publica):
+//
+//	docker compose exec organizacion /orgctl snapshots solicitar -tenant <uuid>
+//
+// Salida: 0 encolados, 1 error, 3 tenant inexistente (no encola ninguno).
 package main
 
 import (
@@ -62,7 +72,8 @@ const uso = `uso:
   orgctl empresa crear --ruc <11 dígitos> --razon-social <texto> --direccion <texto> --ubigeo <6 dígitos>
       --dueno-email <email> --dueno-nombres <texto> --dueno-apellidos <texto>
       [--nombre-comercial <texto>] [--telefono <texto>] [--email <email>]
-  orgctl usuarios reconciliar [-tenant <uuid>]...`
+  orgctl usuarios reconciliar [-tenant <uuid>]...
+  orgctl snapshots solicitar [-tenant <uuid>]...`
 
 // Códigos de salida.
 const (
@@ -72,7 +83,7 @@ const (
 	salidaInvalido = 3
 )
 
-// Config de reconciliar (prefijo SV, como el servicio).
+// Config de reconciliar y snapshots (prefijo SV, como el servicio).
 type Config struct {
 	DSNApp string `env:"PG_DSN_APP" required:"true"` // rol organizacion_app (RLS)
 }
@@ -90,6 +101,8 @@ type entorno struct {
 	// alta y reconciliar corren el caso de uso con su configuración.
 	alta        func(ctx context.Context, actor string, s dominio.SolicitudAlta) (aplicacion.ResultadoAlta, error)
 	reconciliar func(ctx context.Context, tenants []uuid.UUID) (aplicacion.Reporte, bool, error)
+	// snapshots encola un OrganizacionSnapshot por tenant (vacío = todos).
+	snapshots func(ctx context.Context, tenants []uuid.UUID) (int, error)
 }
 
 func main() {
@@ -113,6 +126,8 @@ func ejecutar(ctx context.Context, args []string, out, errOut io.Writer, e entor
 		return empresaCrear(ctx, args[2:], out, errOut, e)
 	case len(args) >= 2 && args[0] == "usuarios" && args[1] == "reconciliar":
 		return usuariosReconciliar(ctx, args[2:], out, errOut, e)
+	case len(args) >= 2 && args[0] == "snapshots" && args[1] == "solicitar":
+		return snapshotsSolicitar(ctx, args[2:], out, errOut, e)
 	}
 	_, _ = fmt.Fprintln(errOut, uso)
 	return salidaError
@@ -254,9 +269,37 @@ func usuariosReconciliar(ctx context.Context, args []string, out, errOut io.Writ
 	return salidaOK
 }
 
+func snapshotsSolicitar(ctx context.Context, args []string, out, errOut io.Writer, e entorno) int {
+	var tenants tenantsFlag
+	fs := flag.NewFlagSet("orgctl snapshots solicitar", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	fs.Var(&tenants, "tenant", "tenant del snapshot (repetible; sin él, todos)")
+	if err := fs.Parse(args); err != nil {
+		return salidaError
+	}
+	if fs.NArg() > 0 {
+		_, _ = fmt.Fprintf(errOut, "argumentos de más: %v\n%s\n", fs.Args(), uso)
+		return salidaError
+	}
+	if _, ok := sesionPlataforma(ctx, out, errOut, e); !ok {
+		return salidaError
+	}
+	n, err := e.snapshots(ctx, tenants)
+	switch {
+	case errors.Is(err, dominio.ErrNoEncontrado):
+		_, _ = fmt.Fprintln(errOut, "error:", err, "(no se encoló ninguno)")
+		return salidaInvalido
+	case err != nil:
+		_, _ = fmt.Fprintf(errOut, "error: %v (encolados antes del error: %d; repetir es seguro)\n", err, n)
+		return salidaError
+	}
+	_, _ = fmt.Fprintf(out, "snapshots encolados: %d\n", n)
+	return salidaOK
+}
+
 // entornoReal: configuración del entorno (SV_*), adaptadores reales.
 func entornoReal() entorno {
-	return entorno{autenticar: autenticarReal, alta: altaReal, reconciliar: reconciliarReal}
+	return entorno{autenticar: autenticarReal, alta: altaReal, reconciliar: reconciliarReal, snapshots: snapshotsReal}
 }
 
 func autenticarReal(ctx context.Context, out io.Writer) (auth.Principal, error) {
@@ -336,6 +379,21 @@ func reconciliarReal(ctx context.Context, tenants []uuid.UUID) (aplicacion.Repor
 	}
 	slog.DebugContext(ctx, "orgctl usuarios reconciliar", slog.Int("tenants", len(tenants)))
 	return r.Ciclo(ctx, tenants)
+}
+
+// snapshotsReal: pool _app (RLS; empresas_ids para "todos") y el outbox del
+// servicio. Sin IdP: el caso de uso no lo usa.
+func snapshotsReal(ctx context.Context, tenants []uuid.UUID) (int, error) {
+	cfg, err := config.Load[Config]("SV")
+	if err != nil {
+		return 0, err
+	}
+	pool, err := datos.Open(ctx, cfg.DSNApp)
+	if err != nil {
+		return 0, err
+	}
+	defer pool.Close()
+	return aplicacion.NuevoServicio(pg.NuevoRepositorio(pool), nil).SolicitarSnapshots(ctx, tenants)
 }
 
 func imprimir(out io.Writer, rep aplicacion.Reporte) error {

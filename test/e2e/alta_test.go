@@ -46,12 +46,25 @@ var (
 // orgctl corre el job del compose; aprobar recibe la URL del dispositivo.
 func orgctl(t *testing.T, aprobar func(string) error, args ...string) (int, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
-	defer cancel()
 	base := []string{"compose", "-p", "sisventas-v2-orgctl", "--env-file", "../../../plataforma/versions.env",
 		"--env-file", "../../../plataforma/.env", "-f", "../../compose.organizacion.yaml", "--profile", "orgctl",
 		"run", "--rm", "-T", "orgctl"}
-	cmd := exec.CommandContext(ctx, "docker", append(base, args...)...)
+	return docker(t, aprobar, append(base, args...)...)
+}
+
+// orgctlServicio corre /orgctl dentro del contenedor del servicio (usuarios
+// reconciliar, snapshots solicitar).
+func orgctlServicio(t *testing.T, aprobar func(string) error, args ...string) (int, string) {
+	t.Helper()
+	return docker(t, aprobar, append([]string{"exec", "sisventas-v2-" + svc + "-1", "/orgctl"}, args...)...)
+}
+
+// docker corre el comando y aprueba el device grant cuando aparece la URL.
+func docker(t *testing.T, aprobar func(string) error, args ...string) (int, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

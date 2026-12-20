@@ -1,10 +1,13 @@
 # CI del servicio: flujos reutilizables de plataforma (01-plataforma design §7, T8).
 # go.yml: golangci-lint, go test -race (Testcontainers), govulncheck, imagen + Trivy; push a GHCR (tag = SHA) solo en master.
+# e2e (03-organizacion T11, R253): compose completo (infra, observabilidad, identidad, servicio) y la e2e funcional,
+# solo en master (y a mano con workflow_dispatch).
 name: ci
 on:
   pull_request:
   push:
     branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,3 +27,91 @@ jobs:
 
   secretos:
     uses: sygns13/sisventas-v2-plataforma/.github/workflows/secrets.yml@v1
+
+  # Workspace igual a sisventas-v2/ en local: los repos hermanos (públicos) en carpetas al lado. Los .env y
+  # certificados se generan en el runner (task env/certs) y no salen de él.
+  e2e:
+    name: e2e con el compose completo
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    needs: go
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GOFLAGS: -buildvcs=false
+      # Versión de go-task fijada (igual a la del entorno local)
+      SV_TASK: v3.55.0
+      SV_MKCERT: v1.4.4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: organizacion
+      - name: Checkout plataforma
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/sisventas-v2-plataforma
+          path: plataforma
+      - name: Checkout identidad
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/sisventas-v2-identidad
+          path: identidad
+      - name: Checkout libs-go (R103)
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/sisventas-v2-libs-go
+          path: libs-go
+      # plataforma/compose.servicios.yaml incluye su fragmento (task borde:verificar lee todas las labels)
+      - name: Checkout ping
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/sisventas-v2-ping
+          path: ping
+
+      - name: Versión de Go fijada
+        run: echo "SV_GO=$(grep -E '^SV_IMG_GO=' plataforma/versions.env | sed -E 's/^SV_IMG_GO=golang:([0-9.]+).*/\1/')" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.SV_GO }}
+          cache-dependency-path: organizacion/go.sum
+
+      - name: Herramientas (task, mkcert)
+        run: |
+          go install "github.com/go-task/task/v3/cmd/task@${SV_TASK}"
+          go install "filippo.io/mkcert@${SV_MKCERT}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: .env y certificados (task env, task certs)
+        working-directory: plataforma
+        run: |
+          task env
+          # Contraseñas y secretos generados: enmascarados en los logs
+          grep -E '^[A-Z0-9_]*(PASSWORD|SECRET)[A-Z0-9_]*=' .env | cut -d= -f2- | while read -r v; do
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
+          task certs
+
+      - name: Stack (infra, observabilidad, identidad, rol _plataforma, organizacion)
+        run: task -d plataforma up:organizacion
+
+      - name: Semilla de usuarios sintéticos (empresas A y B)
+        run: task -d identidad k6 -- semilla.js
+
+      - name: e2e (login → empresa → establecimiento → usuario → GraphQL)
+        run: task -d organizacion e2e -- -run 'TestE2E_Flujo$'
+
+      - name: Logs del stack
+        if: failure()
+        working-directory: plataforma
+        run: |
+          mkdir -p ../logs
+          task ps > ../logs/ps.txt 2>&1 || true
+          for c in $(docker ps -a --filter name=sisventas-v2- --format '{{.Names}}'); do
+            docker logs "$c" > "../logs/$c.log" 2>&1 || true
+          done
+      - name: Subir logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs
+          path: logs/
+          retention-days: 7

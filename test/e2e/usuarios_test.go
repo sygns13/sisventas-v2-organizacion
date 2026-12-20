@@ -133,13 +133,7 @@ func TestE2E_InvitacionUsuario(t *testing.T) {
 	c := cliente(t)
 	idp := kc.Nuevo(t, "https://auth."+dom+"/realms/sisventas", c)
 
-	// Empresa B de la semilla en la BD del servicio (como orgctl; idempotente).
-	plat := conectar(t, "plataforma")
-	if _, err := plat.Exec(t.Context(), `INSERT INTO empresas (id, ruc, razon_social, direccion_fiscal, ubigeo, estado)
-	    VALUES ($1, '20999999992', 'Empresa B (semilla e2e)', 'Av. Prueba 1', '150101', 'ACTIVA')
-	    ON CONFLICT (id) DO NOTHING`, kc.TenantB); err != nil {
-		t.Fatal(err)
-	}
+	asegurarEmpresaB(t)
 
 	admin := idp.Token(t, kc.AdminB)
 	cab := func(tok string) map[string]string {
