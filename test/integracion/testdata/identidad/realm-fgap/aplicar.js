@@ -7,8 +7,8 @@
 //   - perm-svc-roles-empresa: map-role SOLO sobre los roles de sisventas-api (resueltos por nombre: UUIDs del servidor);
 //     los tres con pol-svc-admin-api;
 //   - perm-svc-rol-plataforma: map-role sobre platform-admin SOLO con pol-svc-migracion (usuarios legado tipo 1-3, T7).
-//   - perm-svc-cliente-api: view SOLO sobre el cliente sisventas-api, con pol-svc-migracion (T7 resuelve su UUID y sus
-//     roles para los grupos rol-*). Si Organización (03) lo necesita, pasa a pol-svc-admin-api (no un permiso aparte).
+//   - perm-svc-cliente-api: view SOLO sobre el cliente sisventas-api, con pol-svc-admin-api (T7 y orgctl de 03 T9
+//     resuelven su UUID y sus roles para los grupos rol-*; antes solo pol-svc-migracion).
 // IMPORTANTE: KC evalúa juntos todos los permisos que aplican a un recurso y solo admite UNANIMOUS. Un permiso por cuenta
 // sobre el mismo tipo de recurso le niega a la otra cuenta lo que la primera permite: por eso una cuenta nueva se agrega
 // a la política compartida (pol-svc-admin-api), no con permisos propios (R147).
@@ -95,7 +95,7 @@ export default function () {
     { name: `${PREFIJO_PERM}organizaciones`, resourceType: 'Organizations', resources: [], scopes: ['view', 'manage'], policies: ambas },
     { name: `${PREFIJO_PERM}roles-empresa`, resourceType: 'Roles', resources: rolesApi, scopes: ['map-role'], policies: ambas },
     { name: `${PREFIJO_PERM}rol-plataforma`, resourceType: 'Roles', resources: [plat], scopes: ['map-role'], policies: [pol['pol-svc-migracion']] },
-    { name: `${PREFIJO_PERM}cliente-api`, resourceType: 'Clients', resources: [api], scopes: ['view'], policies: [pol['pol-svc-migracion']] },
+    { name: `${PREFIJO_PERM}cliente-api`, resourceType: 'Clients', resources: [api], scopes: ['view'], policies: ambas },
   ];
 
   const existentes = get(`${rs}/permission?max=1000`).filter((p) => p.name.startsWith(PREFIJO_PERM));

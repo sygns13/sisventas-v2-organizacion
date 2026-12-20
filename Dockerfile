@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM ${SV_IMG_DISTROLESS}
 COPY --from=build /out/organizacion /organizacion
-# orgctl (T7: usuarios reconciliar): docker compose exec organizacion /orgctl usuarios reconciliar
+# orgctl: usuarios reconciliar (T7, docker compose exec organizacion /orgctl …) y empresa crear (T9, servicio orgctl del compose)
 COPY --from=build /out/orgctl /orgctl
 USER 65532:65532
 # 8080 HTTP (Traefik); 9090 gRPC interno (solo sv-internal, sin publicar)

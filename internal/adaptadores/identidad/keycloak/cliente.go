@@ -20,6 +20,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -98,6 +99,8 @@ type Cliente struct {
 	errores metric.Int64Counter
 	orgs    *cacheOrgs
 	esperar func(ctx context.Context, d time.Duration) error // backoff (pruebas)
+	apiMu   sync.Mutex
+	apiID   string // UUID de sisventas-api (alta, T9)
 }
 
 // Nuevo crea el cliente; no llama al IdP (el token se pide en la primera
