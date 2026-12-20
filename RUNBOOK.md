@@ -34,7 +34,9 @@ Requisitos: Docker, `task` (go-task), `mkcert`, `git`, PowerShell 5.1+ o pwsh, G
 2. `task -d ../plataforma setup` (una vez): `.env` con contraseñas y secretos al azar (incluido
    `SV_IDP_CLIENT_ORGANIZACION_SECRET` y `SV_PG_ORGANIZACION_PLATAFORMA_PASSWORD`) y el certificado mkcert. Nada va a git.
    En Linux/CI basta `task -d ../plataforma env` y `task -d ../plataforma certs`.
-3. `task -d ../plataforma up:organizacion`: infra, observabilidad, identidad (realm importado, `authz`), rol
+3. En una máquina nueva, primero `task -d ../plataforma up` (infra + observabilidad: crea las redes `sv-edge` y
+   `sv-internal`; sin ellas `up:identidad` falla con `network sv-internal declared as external`, R256). Luego
+   `task -d ../plataforma up:organizacion`: infra, observabilidad, identidad (realm importado, `authz`), rol
    `organizacion_plataforma` y el servicio (espera `/health/ready`). Después de cambiar código: `task up` (solo
    reconstruye el servicio).
 4. Semilla sintética para las e2e (empresas A y B, idempotente): `task -d ../identidad k6 -- semilla.js`.
@@ -44,6 +46,7 @@ Requisitos: Docker, `task` (go-task), `mkcert`, `git`, PowerShell 5.1+ o pwsh, G
 | Síntoma | Causa / solución |
 |---|---|
 | `falta plataforma/.env` | `task -d ../plataforma setup` (o `env`) |
+| `network sv-internal declared as external, but could not be found` | Máquina nueva: `task -d ../plataforma up` y repetir (§1.3) |
 | La migración falla con `role "organizacion_plataforma" does not exist` | `task -d ../plataforma db:roles-plataforma` (volumen creado antes de T9) |
 | El servicio no queda *healthy* | `/health/ready` exige BD, NATS y el JWKS del IdP: `task logs`; si el realm no está, `task -d ../identidad import` |
 | 503 `ErrIdentidad` en `/usuarios*` o en configuración | Admin API de Keycloak caída o secreto de `svc-organizacion` distinto del realm (§5). Métrica `organizacion_idp_errores_total` (§6) |

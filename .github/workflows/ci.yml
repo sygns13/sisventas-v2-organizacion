@@ -90,7 +90,11 @@ jobs:
           done
           task certs
 
-      - name: Stack (infra, observabilidad, identidad, rol _plataforma, organizacion)
+      # Primero infra + observabilidad: crea las redes sv-edge/sv-internal, que el fragmento de identidad (include)
+      # declara externas; en un runner limpio up:identidad falla sin ellas (R256)
+      - name: Infra y observabilidad (redes)
+        run: task -d plataforma up
+      - name: Stack (identidad, rol _plataforma, organizacion)
         run: task -d plataforma up:organizacion
 
       - name: Semilla de usuarios sintéticos (empresas A y B)
