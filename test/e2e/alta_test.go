@@ -9,8 +9,9 @@ package e2e_test
 // con TOTP); el dueño recibe la invitación en Mailpit, pone su contraseña,
 // configura TOTP, obtiene un token de la empresa nueva con roles
 // [empresa-owner] y opera Configuración (PUT /modulos sin cambios = 200).
-// Repetir el comando no duplica nada. Deja la empresa sintética (RUC al azar)
-// en la BD y en el IdP, consistentes entre sí (como task empresa:agregar).
+// Repetir el comando no duplica nada. Al terminar borra la empresa sintética
+// (BD con el rol owner, IdP con la Admin API); al empezar, también las que
+// dejaron corridas abortadas (limpiarAltasE2E).
 // Requiere la imagen del servicio al día (`task up`) y el realm de identidad
 // con sv-orgctl (`task import` en ../identidad).
 
@@ -217,12 +218,85 @@ func esperarOtraVentanaTOTP() {
 	time.Sleep(time.Until(time.Now().Truncate(30 * time.Second).Add(31 * time.Second)))
 }
 
+// reE2E: razón social de las empresas sintéticas de esta prueba.
+const reE2E = `^E2E 2[0-9]{10} S\.A\.C\.$`
+
+// limpiarAltasE2E borra las empresas sintéticas de esta prueba (razón social
+// "E2E <ruc> S.A.C.", RUC 20…): en la BD con el rol owner (dueño de las
+// tablas; la RLS forzada obliga a borrar por tenant con app.tenant_id), el
+// rol _plataforma no tiene DELETE (solo lee qué borrar); después, en el IdP,
+// su organización (alias = tenant) y su dueño (solo emails e2e-owner-*).
+// La BD primero: el reconciliador no ve un tenant sin organización.
+func limpiarAltasE2E(t *testing.T, idp *kc.Keycloak) {
+	t.Helper()
+	ctx := context.WithoutCancel(t.Context())
+	plat, owner := conectar(t, "plataforma"), conectar(t, "owner")
+	filas, err := plat.Query(ctx, `SELECT e.id::text, e.ruc, coalesce(a.detalle->'dueno'->>'email', '')
+	    FROM empresas e LEFT JOIN altas_empresa a ON a.ruc = e.ruc
+	    WHERE e.razon_social ~ $1 AND e.razon_social = 'E2E ' || e.ruc || ' S.A.C.'`, reE2E)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type alta struct{ tid, ruc, email string }
+	var altas []alta
+	for filas.Next() {
+		var a alta
+		if err := filas.Scan(&a.tid, &a.ruc, &a.email); err != nil {
+			t.Fatal(err)
+		}
+		altas = append(altas, a)
+	}
+	if filas.Close(); filas.Err() != nil {
+		t.Fatal(filas.Err())
+	}
+	tablas := []string{"usuario_establecimientos", "usuarios_empresa", "auditoria_configuracion", "tasas_impuesto",
+		"modulos_empresa", "preferencias_empresa", "establecimientos", "idempotencia", "inbox", "outbox", "empresas"}
+	for _, a := range altas {
+		tx, err := owner.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", a.tid); err != nil {
+			t.Fatal(err)
+		}
+		for _, tb := range tablas {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+tb+" WHERE tenant_id = $1::uuid", a.tid); err != nil {
+				_ = tx.Rollback(ctx)
+				t.Fatalf("borrar %s de %s: %v", tb, a.ruc, err)
+			}
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM altas_empresa WHERE ruc = $1", a.ruc); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var orgs []struct{ ID, Alias string }
+		idp.Admin(t, http.MethodGet, "/organizations?briefRepresentation=false&q=ruc:"+a.ruc, nil, &orgs)
+		for _, o := range orgs {
+			if o.Alias == a.tid {
+				idp.Admin(t, http.MethodDelete, "/organizations/"+o.ID, nil, nil)
+			}
+		}
+		if strings.HasPrefix(a.email, "e2e-owner-") && strings.HasSuffix(a.email, "@prueba.test") {
+			var us []struct{ ID string }
+			idp.Admin(t, http.MethodGet, "/users?exact=true&email="+url.QueryEscape(a.email), nil, &us)
+			for _, u := range us {
+				idp.Admin(t, http.MethodDelete, "/users/"+u.ID, nil, nil)
+			}
+		}
+		t.Logf("limpieza: empresa sintética %s borrada (BD e IdP)", a.ruc)
+	}
+}
+
 func TestE2E_OrgctlEmpresaCrear(t *testing.T) {
 	dom := env(t, "SV_DOMINIO", "sisventas.localhost")
 	api := "https://app." + dom + "/api/" + svc
 	mailpit := "https://mail." + dom
 	c := cliente(t)
 	idp := kc.Nuevo(t, "https://auth."+dom+"/realms/sisventas", c)
+	limpiarAltasE2E(t, idp)       // restos de corridas abortadas
+	defer limpiarAltasE2E(t, idp) // defer: en t.Cleanup el contexto de la prueba ya está cancelado
 
 	base := fmt.Sprintf("20%08d", 90000000+rand.IntN(9999999)) //nolint:gosec // G404: RUC sintético
 	ruc := base + string(peru.DigitoVerificadorRUC(base))
