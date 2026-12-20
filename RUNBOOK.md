@@ -6,6 +6,16 @@ repo, salvo que se diga otra cosa. URLs locales: API `https://app.sisventas.loca
 `https://auth.sisventas.localhost`, Mailpit `https://mail.sisventas.localhost`, Grafana `https://grafana.sisventas.localhost`.
 Contenedor del servicio: `sisventas-v2-organizacion-1`.
 
+Convenciones:
+- **Códigos de salida:** `task` devuelve 201 cuando falla un comando. Para ver el código real de `orgctl` (tablas de §2–§4)
+  en un script, usar `task -x …` (p. ej. `task -x orgctl -- empresa crear …`, `task -x snapshots`).
+- **Logs:** `task logs` los sigue (`docker logs -f`; salir con Ctrl+C). Para revisar sin seguir:
+  `docker logs --since 5m sisventas-v2-organizacion-1`.
+- **`<uuid>` de un tenant** (= `empresas.id`): `task -d ../plataforma db:psql SVC=organizacion ROL=plataforma -- -c "select id, ruc, razon_social, estado from empresas order by razon_social"`.
+- **e2e por nombre:** `TestE2E` (borde y catálogos), `TestE2E_Flujo` (empresa → establecimiento → usuario → GraphQL; la
+  que corre la CI), `TestE2E_InvitacionUsuario`, `TestE2E_OrgctlEmpresaCrear`, `TestE2E_OrgctlSnapshots`:
+  `task e2e -- -run 'TestE2E_Flujo$'`. Las de `orgctl` aprueban el *device grant* solas (platform-admin de la semilla).
+
 ## 1. Levantar el servicio desde cero
 
 Requisitos: Docker, `task` (go-task), `mkcert`, `git`, PowerShell 5.1+ o pwsh, Go 1.26 (para `task build/test/e2e`).
@@ -27,15 +37,16 @@ Requisitos: Docker, `task` (go-task), `mkcert`, `git`, PowerShell 5.1+ o pwsh, G
 3. `task -d ../plataforma up:organizacion`: infra, observabilidad, identidad (realm importado, `authz`), rol
    `organizacion_plataforma` y el servicio (espera `/health/ready`). Después de cambiar código: `task up` (solo
    reconstruye el servicio).
-4. Verificar: `docker ps` muestra `sisventas-v2-organizacion-1 (healthy)`; `task e2e -- -run 'TestE2E$'` pasa.
-5. Para las e2e hace falta la semilla sintética (empresas A y B): `task -d ../identidad k6 -- semilla.js` (idempotente).
+4. Semilla sintética para las e2e (empresas A y B, idempotente): `task -d ../identidad k6 -- semilla.js`.
+5. Verificar: `docker ps` muestra `sisventas-v2-organizacion-1 (healthy)`; `task e2e -- -run 'TestE2E$|TestE2E_Flujo$'`
+   pasa (borde + flujo funcional completo).
 
 | Síntoma | Causa / solución |
 |---|---|
 | `falta plataforma/.env` | `task -d ../plataforma setup` (o `env`) |
 | La migración falla con `role "organizacion_plataforma" does not exist` | `task -d ../plataforma db:roles-plataforma` (volumen creado antes de T9) |
 | El servicio no queda *healthy* | `/health/ready` exige BD, NATS y el JWKS del IdP: `task logs`; si el realm no está, `task -d ../identidad import` |
-| 503 `ErrIdentidad` en `/usuarios*` o en configuración | Admin API de Keycloak caída o secreto de `svc-organizacion` distinto del realm (§5). Métrica `organizacion_idp_errores_total` |
+| 503 `ErrIdentidad` en `/usuarios*` o en configuración | Admin API de Keycloak caída o secreto de `svc-organizacion` distinto del realm (§5). Métrica `organizacion_idp_errores_total` (§6) |
 | `conectar como organizacion_*` en las e2e | Puertos de PostgreSQL no publicados: `SV_PUBLICAR_PUERTOS=1` en `../plataforma/.env` |
 | `ruc`/`legacy_id` duplicado al recargar la migración | `task -d ../migracion-datos organizacion:vaciar` (R251) |
 
@@ -99,7 +110,8 @@ Salida 0 (imprime corregidos y "sin resolver"), 1 error, 2 otra réplica está r
 | `sin_owner` | Ningún `empresa-owner` activo (ORG-R5): asignar uno por la API o en el IdP |
 | `error` | Falló el IdP o la BD en ese tenant: ver `task logs` y repetir |
 
-Métricas (Grafana): `organizacion_reconciliacion_diferencias{tipo,resultado}` y `organizacion_reconciliacion_duracion`.
+Métricas (§6): `organizacion_reconciliacion_diferencias_total{tipo,resultado}` y
+`organizacion_reconciliacion_duracion_seconds_{bucket,count,sum}`.
 
 ## 4. Snapshots (`OrganizacionSnapshot`, ADR-015 §7)
 
@@ -115,10 +127,14 @@ task snapshots -- -tenant <uuid>       # uno o varios
 task snapshots                         # todos los tenants (incluidas las empresas SUSPENDIDA)
 ```
 
-Salida 0 `snapshots encolados: N`; 3 si un tenant no existe (no encola ninguno); 1 error (repetir es seguro: los
-consumidores son idempotentes). Los eventos van al outbox en la misma transacción que la lectura y el relay los publica
-en el stream `ORGANIZACION`. Comprobar que salieron: `select count(*) filter (where publicado_en is null) from outbox`
-con `ROL=owner` y `set_config('app.tenant_id', '<uuid>', false)`, o los logs del relay (`task logs`).
+Salidas: 0 `snapshots encolados: N`; 1 error (repetir es seguro: los consumidores son idempotentes); 3 si un tenant no
+existe (no encola ninguno). No hay salida 2 (no toma bloqueos). Los eventos van al outbox en la misma transacción que la
+lectura y el relay los publica en el stream `ORGANIZACION`. Comprobar que salieron (`pendientes` = 0 al cabo de unos
+segundos):
+
+```powershell
+task -d ../plataforma db:psql SVC=organizacion ROL=owner -- -c "select set_config('app.tenant_id','<uuid>',false); select count(*) filter (where publicado_en is null) as pendientes, count(*) as total from outbox"
+```
 
 ## 5. Rotar el secreto de `svc-organizacion`
 
@@ -130,12 +146,17 @@ de usuarios, `PUT /modulos`/`/preferencias` cuando tocan el IdP, un ciclo del re
 de JWT de los usuarios no se ven afectados. Hacerlo fuera del horario de atención.
 
 1. Generar un secreto nuevo: borrar la línea `SV_IDP_CLIENT_ORGANIZACION_SECRET=` de `../plataforma/.env` y correr
-   `task -d ../plataforma env` (agrega solo las variables que faltan, con un valor al azar; no toca las demás).
+   `task -d ../plataforma env` (agrega solo las variables que faltan, con un valor al azar; no toca las demás; deja
+   además un comentario `# Agregadas por generar-env.ps1`, inofensivo). Borrar la línea:
+   - bash: `sed -i '/^SV_IDP_CLIENT_ORGANIZACION_SECRET=/d' ../plataforma/.env`
+   - PowerShell (sin BOM): `$f = Resolve-Path ../plataforma/.env; [IO.File]::WriteAllLines($f, (Get-Content $f | Where-Object { $_ -notmatch '^SV_IDP_CLIENT_ORGANIZACION_SECRET=' }))`
 2. Aplicarlo en el IdP: `task -d ../identidad import` (keycloak-config-cli + FGAP; idempotente). Desde aquí el secreto
-   viejo deja de servir.
+   viejo deja de servir. El aviso `Found orphan containers (…organizacion-1 …ping-1)` es normal: **no** usar
+   `--remove-orphans` (borraría los servicios).
 3. Inmediatamente, recrear el servicio con el valor nuevo: `task up`. `orgctl` (job del compose) lee `.env` en cada
    ejecución: no requiere nada.
-4. Verificar: `docker ps` muestra el servicio *healthy*, `task logs` sin errores `idp.*`, y una operación que use la
+4. Verificar: `docker ps` muestra el servicio *healthy*, `docker logs --since 5m sisventas-v2-organizacion-1` sin
+   errores `idp.*`, y una operación que use la
    Admin API (p. ej. `task e2e -- -run TestE2E_InvitacionUsuario` en local, o `task reconciliar` en producción) termina
    bien.
 
@@ -147,6 +168,8 @@ hizo `service-account-svc-organizacion` desde la fecha probable de la filtració
 - Logs: `task logs` (JSON; `trace_id` para buscar la traza en Grafana → Tempo). Sin emails en los logs del reconciliador.
 - Salud: `docker inspect --format '{{.State.Health.Status}}' sisventas-v2-organizacion-1`; el healthcheck es
   `/organizacion salud` (imagen distroless, sin shell: usar `docker exec … /orgctl …` o `/organizacion …`, no `sh`).
-- Métricas clave: `organizacion_idp_errores_total` (IdP), `organizacion_reconciliacion_*`, las HTTP/gRPC de otel.
+- Métricas: Grafana (`https://grafana.sisventas.localhost`) → Explore → datasource Prometheus. Clave:
+  `organizacion_idp_errores_total` (IdP; la serie no existe hasta el primer error = 0),
+  `organizacion_reconciliacion_diferencias_total`, `organizacion_reconciliacion_duracion_seconds_*` y las HTTP/gRPC de otel.
 - GraphQL (subgrafo, sin ruta en Traefik hasta 13 T3): `POST http://organizacion:8080/graphql` desde `sv-internal`
   con un token de usuario (así lo lee `TestE2E_Flujo`).

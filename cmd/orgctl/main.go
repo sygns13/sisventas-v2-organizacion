@@ -22,7 +22,7 @@
 // usuarios reconciliar corre un ciclo del reconciliador con la configuración
 // del servicio (SV_PG_DSN_APP, SV_KC_*), dentro de su contenedor:
 //
-//	docker compose exec organizacion /orgctl usuarios reconciliar
+//	docker exec -it sisventas-v2-organizacion-1 /orgctl usuarios reconciliar   (task reconciliar)
 //
 // Toma el mismo bloqueo que la tarea periódica. Salida: 0 sin errores (las
 // diferencias sin resolver se listan), 1 error, 2 bloqueo ocupado.
@@ -32,7 +32,7 @@
 // SolicitarSnapshots y la misma configuración, dentro del contenedor del
 // servicio (el relay los publica):
 //
-//	docker compose exec organizacion /orgctl snapshots solicitar -tenant <uuid>
+//	docker exec -it sisventas-v2-organizacion-1 /orgctl snapshots solicitar -tenant <uuid>   (task snapshots)
 //
 // Salida: 0 encolados, 1 error, 3 tenant inexistente (no encola ninguno).
 package main
