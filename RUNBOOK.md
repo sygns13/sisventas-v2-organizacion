@@ -47,6 +47,7 @@ Requisitos: Docker, `task` (go-task), `mkcert`, `git`, PowerShell 5.1+ o pwsh, G
 |---|---|
 | `falta plataforma/.env` | `task -d ../plataforma setup` (o `env`) |
 | `network sv-internal declared as external, but could not be found` | Máquina nueva: `task -d ../plataforma up` y repetir (§1.3) |
+| Linux: 404 o `tls: unrecognized name` por Traefik; en sus logs `permission denied` (socket de Docker o `/certs/*-key.pem`) | Traefik corre como uid 65532 (pensado para Docker Desktop): `sudo setfacl -m u:65532:rw /var/run/docker.sock` y `sudo setfacl -m u:65532:r ../plataforma/certs/*-key.pem`, luego `task -d ../plataforma up` (R257; así lo hace la CI) |
 | La migración falla con `role "organizacion_plataforma" does not exist` | `task -d ../plataforma db:roles-plataforma` (volumen creado antes de T9) |
 | El servicio no queda *healthy* | `/health/ready` exige BD, NATS y el JWKS del IdP: `task logs`; si el realm no está, `task -d ../identidad import` |
 | 503 `ErrIdentidad` en `/usuarios*` o en configuración | Admin API de Keycloak caída o secreto de `svc-organizacion` distinto del realm (§5). Métrica `organizacion_idp_errores_total` (§6) |

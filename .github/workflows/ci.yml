@@ -90,6 +90,12 @@ jobs:
           done
           task certs
 
+      # Traefik corre como 65532 con group_add 0 (pensado para Docker Desktop, socket root:root 660). En Linux el socket
+      # es root:docker y la llave de mkcert queda 0600 del usuario del runner: ACL de lectura solo para ese uid (R257)
+      - name: Permisos de Traefik en Linux (socket de Docker y llave TLS)
+        run: |
+          sudo setfacl -m u:65532:rw /var/run/docker.sock
+          sudo setfacl -m u:65532:r plataforma/certs/*-key.pem
       # Primero infra + observabilidad: crea las redes sv-edge/sv-internal, que el fragmento de identidad (include)
       # declara externas; en un runner limpio up:identidad falla sin ellas (R256)
       - name: Infra y observabilidad (redes)
