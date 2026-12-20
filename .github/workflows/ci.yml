@@ -32,7 +32,7 @@ jobs:
   # certificados se generan en el runner (task env/certs) y no salen de él.
   e2e:
     name: e2e con el compose completo
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     needs: go
     runs-on: ubuntu-latest
     timeout-minutes: 40
