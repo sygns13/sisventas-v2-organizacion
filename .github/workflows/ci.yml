@@ -60,12 +60,17 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/sisventas-v2-libs-go
           path: libs-go
-      # plataforma/compose.servicios.yaml incluye su fragmento (task borde:verificar lee todas las labels)
+      # plataforma/compose.servicios.yaml incluye los fragmentos de ping y catalogo (task borde:verificar lee todas las labels)
       - name: Checkout ping
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/sisventas-v2-ping
           path: ping
+      - name: Checkout catalogo
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/sisventas-v2-catalogo
+          path: catalogo
 
       - name: Versión de Go fijada
         run: echo "SV_GO=$(grep -E '^SV_IMG_GO=' plataforma/versions.env | sed -E 's/^SV_IMG_GO=golang:([0-9.]+).*/\1/')" >> "$GITHUB_ENV"

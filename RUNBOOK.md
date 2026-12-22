@@ -24,12 +24,12 @@ Requisitos: Docker, `task` (go-task), `mkcert`, `git`, PowerShell 5.1+ o pwsh, G
 
    ```powershell
    mkdir sisventas-v2; cd sisventas-v2
-   foreach ($r in 'plataforma','libs-go','identidad','ping','organizacion') {
+   foreach ($r in 'plataforma','libs-go','identidad','ping','catalogo','organizacion') {
      git clone "https://github.com/sygns13/sisventas-v2-$r.git" $r
    }
    ```
 
-   `ping` solo hace falta porque `plataforma/compose.servicios.yaml` incluye su fragmento. `contratos` solo para
+   `ping` y `catalogo` solo hacen falta porque `plataforma/compose.servicios.yaml` incluye sus fragmentos. `contratos` solo para
    `task contratos:sync`/`catalogos:sync`.
 2. `task -d ../plataforma setup` (una vez): `.env` con contraseñas y secretos al azar (incluido
    `SV_IDP_CLIENT_ORGANIZACION_SECRET` y `SV_PG_ORGANIZACION_PLATAFORMA_PASSWORD`) y el certificado mkcert. Nada va a git.

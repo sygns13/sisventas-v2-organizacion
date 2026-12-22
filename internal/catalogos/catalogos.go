@@ -23,8 +23,7 @@ import (
 // Manifiesto: catalogos.json (mismo formato que contratos/catalogos).
 type Manifiesto map[string]Catalogo
 
-// Catalogo de un directorio del manifiesto. Los campos que este servicio no
-// usa se conservan tal cual al copiar el archivo.
+// Catalogo de un directorio del manifiesto (los campos que usa la migración).
 type Catalogo struct {
 	Publicador  string             `json:"publicador"`
 	Version     string             `json:"version"`
@@ -74,9 +73,9 @@ func LeerManifiesto(dir string) (Manifiesto, error) {
 }
 
 // Archivos devuelve las rutas relativas (catalogo/archivo.csv) que carga
-// este servicio, más catalogos.json.
+// este servicio.
 func Archivos() []string {
-	out := []string{"catalogos.json"}
+	out := make([]string, 0, len(tablas))
 	for _, t := range tablas {
 		out = append(out, t.catalogo+"/"+t.archivo)
 	}
@@ -125,16 +124,52 @@ func leerCSV(b []byte, columnas []string) ([][]string, error) {
 	return filas[1:], nil
 }
 
+// FiltrarManifiesto devuelve el catalogos.json de dir solo con los catálogos
+// que carga este servicio: los de otros dueños (03, 07…) no cambian esta
+// copia ni la migración ya aplicada.
+func FiltrarManifiesto(dir string) ([]byte, error) {
+	b, err := leer(filepath.Join(dir, "catalogos.json"))
+	if err != nil {
+		return nil, err
+	}
+	var todos map[string]json.RawMessage
+	if err := json.Unmarshal(b, &todos); err != nil {
+		return nil, fmt.Errorf("catalogos.json: %w", err)
+	}
+	propios := map[string]json.RawMessage{}
+	for _, t := range tablas {
+		c, ok := todos[t.catalogo]
+		if !ok {
+			return nil, fmt.Errorf("%s no está en catalogos.json", t.catalogo)
+		}
+		propios[t.catalogo] = c
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(propios); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
 // Copiar trae de origen (contratos/catalogos) a destino los archivos de
-// Archivos() y verifica la copia.
+// Archivos() y el manifiesto filtrado, y verifica la copia.
 func Copiar(origen, destino string) error {
+	m, err := FiltrarManifiesto(origen)
+	if err != nil {
+		return err
+	}
+	if err := Escribir(filepath.Join(destino, "catalogos.json"), m); err != nil {
+		return err
+	}
 	for _, rel := range Archivos() {
 		b, err := leer(filepath.Join(origen, filepath.FromSlash(rel)))
 		if err != nil {
 			return err
 		}
-		dst := filepath.Join(destino, filepath.FromSlash(rel))
-		if err := Escribir(dst, b); err != nil {
+		if err := Escribir(filepath.Join(destino, filepath.FromSlash(rel)), b); err != nil {
 			return err
 		}
 	}

@@ -43,6 +43,13 @@ func TestCopiaIgualAContratos(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dirContratos, "catalogos.json")); err != nil {
 		t.Skip("sin ../contratos: se omite la comparación con la fuente")
 	}
+	m, err := FiltrarManifiesto(dirContratos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copia, err := os.ReadFile(filepath.Join(dirCopia, "catalogos.json")); err != nil || !bytes.Equal(copia, m) {
+		t.Errorf("catalogos.json difiere de contratos (err=%v): ejecutar `task catalogos:sync`", err)
+	}
 	for _, rel := range Archivos() {
 		a, err := os.ReadFile(filepath.Join(dirCopia, filepath.FromSlash(rel)))
 		if err != nil {
