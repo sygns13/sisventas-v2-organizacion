@@ -6,7 +6,7 @@
 //	orgctl snapshots solicitar [-tenant <uuid>]...
 //
 // Todos piden primero la sesión de un platform-admin (R153) por device grant
-// con el cliente sv-orgctl (internal/sesion, R235): orgctl muestra la URL y
+// con el cliente sv-orgctl (libs-go/auth/sesion, R235): orgctl muestra la URL y
 // el código, el operador inicia sesión con TOTP en su navegador.
 //
 // empresa crear (H-ORG-02, design §6.1) corre como job del compose con el
@@ -55,6 +55,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sygns13/sisventas-v2-libs-go/auth"
+	"github.com/sygns13/sisventas-v2-libs-go/auth/sesion"
 	"github.com/sygns13/sisventas-v2-libs-go/config"
 	"github.com/sygns13/sisventas-v2-libs-go/datos"
 	"github.com/sygns13/sisventas-v2-libs-go/obs"
@@ -65,7 +66,6 @@ import (
 	"github.com/sygns13/sisventas-v2-organizacion/internal/aplicacion"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/dominio"
 	"github.com/sygns13/sisventas-v2-organizacion/internal/reconciliador"
-	"github.com/sygns13/sisventas-v2-organizacion/internal/sesion"
 )
 
 const uso = `uso:
@@ -299,27 +299,7 @@ func snapshotsSolicitar(ctx context.Context, args []string, out, errOut io.Write
 
 // entornoReal: configuración del entorno (SV_*), adaptadores reales.
 func entornoReal() entorno {
-	return entorno{autenticar: autenticarReal, alta: altaReal, reconciliar: reconciliarReal, snapshots: snapshotsReal}
-}
-
-func autenticarReal(ctx context.Context, out io.Writer) (auth.Principal, error) {
-	cfgIdP, err := config.Load[auth.Config]("SV_IDP")
-	if err != nil {
-		return auth.Principal{}, err
-	}
-	cfgKC, err := config.Load[keycloak.Config]("SV_KC")
-	if err != nil {
-		return auth.Principal{}, err
-	}
-	cfgSesion, err := config.Load[sesion.Config]("SV_ORGCTL")
-	if err != nil {
-		return auth.Principal{}, err
-	}
-	v, err := auth.NewVerifier(ctx, cfgIdP)
-	if err != nil {
-		return auth.Principal{}, err
-	}
-	return sesion.NuevoDispositivo(cfgSesion, cfgKC.URL, cfgKC.Realm, v).Autenticar(ctx, out)
+	return entorno{autenticar: sesion.DesdeEntorno, alta: altaReal, reconciliar: reconciliarReal, snapshots: snapshotsReal}
 }
 
 func altaReal(ctx context.Context, actor string, s dominio.SolicitudAlta) (aplicacion.ResultadoAlta, error) {
