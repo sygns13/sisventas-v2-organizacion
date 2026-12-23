@@ -1047,7 +1047,8 @@ type Distrito {
   provincia: Provincia!
 }
 
-type TipoDocumentoIdentidad {
+"Catálogo SUNAT 06. Compartido con clientes (05-clientes R373)."
+type TipoDocumentoIdentidad @shareable {
   codigo: ID!
   abreviatura: String!
   descripcion: String!
