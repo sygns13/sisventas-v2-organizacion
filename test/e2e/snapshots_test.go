@@ -46,7 +46,7 @@ func TestE2E_OrgctlSnapshots(t *testing.T) {
 	var antes int
 	enB("SELECT count(*) "+snap, &antes)
 
-	code, out := orgctlServicio(t, aprobarDispositivo(c, kc.Plataforma, passP, &secreto),
+	code, out := orgctlServicio(t, idp.AprobarDispositivo(t, kc.Plataforma, passP, &secreto),
 		"snapshots", "solicitar", "-tenant", kc.TenantB.String())
 	if code != 0 || !strings.Contains(out, "snapshots encolados: 1") {
 		t.Fatalf("snapshots: código %d\n%s", code, out)
@@ -65,8 +65,8 @@ func TestE2E_OrgctlSnapshots(t *testing.T) {
 	}
 
 	// Tenant inexistente: 3 sin encolar nada.
-	esperarOtraVentanaTOTP() // KC no acepta el mismo código dos veces
-	if code, out := orgctlServicio(t, aprobarDispositivo(c, kc.Plataforma, passP, &secreto),
+	kc.EsperarOtroTOTP() // KC no acepta el mismo código dos veces
+	if code, out := orgctlServicio(t, idp.AprobarDispositivo(t, kc.Plataforma, passP, &secreto),
 		"snapshots", "solicitar", "-tenant", uuid.NewString()); code != 3 {
 		t.Fatalf("tenant inexistente: código %d\n%s", code, out)
 	}

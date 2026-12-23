@@ -16,17 +16,14 @@ package e2e_test
 // con sv-orgctl (`task import` en ../identidad).
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"html"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,9 +35,8 @@ import (
 )
 
 var (
-	reDispositivo = regexp.MustCompile(`https://\S+/device\?user_code=\S+`)
-	reTOTPInput   = regexp.MustCompile(`<input[^>]*name="totpSecret"[^>]*>`)
-	reValorInput  = regexp.MustCompile(`value="([^"]*)"`)
+	reTOTPInput  = regexp.MustCompile(`<input[^>]*name="totpSecret"[^>]*>`)
+	reValorInput = regexp.MustCompile(`value="([^"]*)"`)
 )
 
 // orgctl corre el job del compose; aprobar recibe la URL del dispositivo.
@@ -49,122 +45,14 @@ func orgctl(t *testing.T, aprobar func(string) error, args ...string) (int, stri
 	base := []string{"compose", "-p", "sisventas-v2-orgctl", "--env-file", "../../../plataforma/versions.env",
 		"--env-file", "../../../plataforma/.env", "-f", "../../compose.organizacion.yaml", "--profile", "orgctl",
 		"run", "--rm", "-T", "orgctl"}
-	return docker(t, aprobar, append(base, args...)...)
+	return kc.EjecutarConDispositivo(t, aprobar, "docker", append(base, args...)...)
 }
 
 // orgctlServicio corre /orgctl dentro del contenedor del servicio (usuarios
 // reconciliar, snapshots solicitar).
 func orgctlServicio(t *testing.T, aprobar func(string) error, args ...string) (int, string) {
 	t.Helper()
-	return docker(t, aprobar, append([]string{"exec", "sisventas-v2-" + svc + "-1", "/orgctl"}, args...)...)
-}
-
-// docker corre el comando y aprueba el device grant cuando aparece la URL.
-func docker(t *testing.T, aprobar func(string) error, args ...string) (int, string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var errOut strings.Builder
-	cmd.Stderr = &errOut
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	var salida strings.Builder
-	errAprobar := make(chan error, 1)
-	sc := bufio.NewScanner(out)
-	for sc.Scan() {
-		linea := sc.Text()
-		salida.WriteString(linea + "\n")
-		if u := reDispositivo.FindString(linea); u != "" {
-			go func() { errAprobar <- aprobar(u) }()
-		}
-	}
-	_, _ = io.Copy(io.Discard, out)
-	err = cmd.Wait()
-	select {
-	case e := <-errAprobar:
-		if e != nil {
-			t.Fatalf("aprobar el dispositivo: %v\n%s%s", e, salida.String(), errOut.String())
-		}
-	default:
-	}
-	var ee *exec.ExitError
-	switch {
-	case errors.As(err, &ee):
-		return ee.ExitCode(), salida.String() + errOut.String()
-	case err != nil:
-		t.Fatalf("orgctl: %v\n%s", err, errOut.String())
-	}
-	return 0, salida.String() + errOut.String()
-}
-
-// aprobarDispositivo: el operador abre la URL, inicia sesión (usuario,
-// contraseña, TOTP: lo configura si hace falta) y acepta la concesión.
-func aprobarDispositivo(c *http.Client, email, pass string, secreto *string) func(string) error {
-	return func(inicio string) error {
-		jar, _ := cookiejar.New(nil)
-		nav := &http.Client{Transport: c.Transport, Jar: jar, Timeout: c.Timeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		base, _ := url.Parse(inicio)
-		absoluta := func(a string) string {
-			u, err := base.Parse(desescapar(a))
-			if err != nil {
-				return a
-			}
-			return u.String()
-		}
-		r, err := pedirErr(context.Background(), nav, http.MethodGet, inicio, nil, "")
-		for range 15 {
-			if err != nil {
-				return err
-			}
-			body := string(r.cuerpo)
-			form := func(v url.Values) {
-				m := reAccion.FindStringSubmatch(body)
-				if m == nil {
-					err = fmt.Errorf("formulario sin action (%d)", r.estado)
-					return
-				}
-				kc.Pausa()
-				r, err = pedirErr(context.Background(), nav, http.MethodPost, absoluta(m[1]),
-					map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, v.Encode())
-			}
-			switch {
-			case r.estado == http.StatusFound || r.estado == http.StatusSeeOther:
-				kc.Pausa()
-				r, err = pedirErr(context.Background(), nav, http.MethodGet, absoluta(r.cab.Get("Location")), nil, "")
-			case r.estado != http.StatusOK:
-				return fmt.Errorf("estado %d", r.estado)
-			case reTOTPInput.MatchString(body):
-				m := reValorInput.FindStringSubmatch(reTOTPInput.FindString(body))
-				if m == nil {
-					return errors.New("totpSecret sin valor")
-				}
-				*secreto = m[1]
-				form(url.Values{"totp": {kc.TOTP(*secreto, time.Now())}, "totpSecret": {*secreto}, "userLabel": {"e2e"}, "mode": {"manual"}})
-			case strings.Contains(body, `id="otp"`):
-				form(url.Values{"otp": {kc.TOTP(*secreto, time.Now())}})
-			case strings.Contains(body, `name="password"`):
-				v := url.Values{"password": {pass}, "credentialId": {""}}
-				if strings.Contains(body, `name="username"`) {
-					v.Set("username", email)
-				}
-				form(v)
-			case strings.Contains(body, `name="username"`):
-				form(url.Values{"username": {email}})
-			case strings.Contains(body, `name="accept"`):
-				form(url.Values{"accept": {"Yes"}})
-			default:
-				return nil // página final del dispositivo
-			}
-		}
-		return errors.New("demasiados pasos")
-	}
+	return kc.EjecutarConDispositivo(t, aprobar, "docker", append([]string{"exec", "sisventas-v2-" + svc + "-1", "/orgctl"}, args...)...)
 }
 
 // completarInvitacionTOTP: el enlace de la invitación del dueño (R57:
@@ -224,11 +112,6 @@ func completarInvitacionTOTP(t *testing.T, c *http.Client, enlace, pass string) 
 	}
 	t.Fatal("invitación: demasiados pasos")
 	return ""
-}
-
-// esperarOtraVentanaTOTP duerme hasta la siguiente ventana de 30 s.
-func esperarOtraVentanaTOTP() {
-	time.Sleep(time.Until(time.Now().Truncate(30 * time.Second).Add(31 * time.Second)))
 }
 
 // reE2E: razón social de las empresas sintéticas de esta prueba.
@@ -320,7 +203,7 @@ func TestE2E_OrgctlEmpresaCrear(t *testing.T) {
 	// 1. Sin sesión de platform-admin no hay alta: un usuario de empresa aprueba → 1.
 	passB := idp.Preparar(t, kc.AdminB)
 	var sinUso string
-	if code, out := orgctl(t, aprobarDispositivo(c, kc.AdminB, passB, &sinUso), args...); code != 1 ||
+	if code, out := orgctl(t, idp.AprobarDispositivo(t, kc.AdminB, passB, &sinUso), args...); code != 1 ||
 		!strings.Contains(out, "platform-admin") {
 		t.Fatalf("usuario de empresa: código %d\n%s", code, out)
 	}
@@ -340,7 +223,7 @@ func TestE2E_OrgctlEmpresaCrear(t *testing.T) {
 	// 3. Alta como platform-admin (TOTP).
 	passP := idp.Preparar(t, kc.Plataforma)
 	var secreto string
-	code, out := orgctl(t, aprobarDispositivo(c, kc.Plataforma, passP, &secreto), args...)
+	code, out := orgctl(t, idp.AprobarDispositivo(t, kc.Plataforma, passP, &secreto), args...)
 	if code != 0 || !strings.Contains(out, "alta completada") || !strings.Contains(out, "invitación enviada") {
 		t.Fatalf("alta: código %d\n%s", code, out)
 	}
@@ -355,7 +238,7 @@ func TestE2E_OrgctlEmpresaCrear(t *testing.T) {
 	pass := "Own-" + kc.Aleatorio(16) + "-9z"
 	sesion := idp.NuevaSesion(t)
 	sesion.Secreto = completarInvitacionTOTP(t, c, enlace, pass)
-	esperarOtraVentanaTOTP() // KC no acepta el mismo código dos veces
+	kc.EsperarOtroTOTP() // KC no acepta el mismo código dos veces
 	tok, err := sesion.Login(email, pass)
 	if err != nil {
 		t.Fatalf("login del dueño: %v", err)
@@ -384,7 +267,7 @@ func TestE2E_OrgctlEmpresaCrear(t *testing.T) {
 	}
 
 	// 6. Repetir: sin duplicados (otra sesión de plataforma; el TOTP ya está).
-	code, out = orgctl(t, aprobarDispositivo(c, kc.Plataforma, passP, &secreto), args...)
+	code, out = orgctl(t, idp.AprobarDispositivo(t, kc.Plataforma, passP, &secreto), args...)
 	if code != 0 || !strings.Contains(out, "ya estaba dada de alta") {
 		t.Fatalf("repetición: código %d\n%s", code, out)
 	}
