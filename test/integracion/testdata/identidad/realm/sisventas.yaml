@@ -249,6 +249,20 @@ clients:
     protocol: openid-connect
     defaultClientScopes: [basic, service_account, sv-aud]
     optionalClientScopes: []
+  - clientId: svc-precios
+    name: svc-precios
+    description: Precios (06) → Catálogo (04) y Organización (03), réplicas y consultas (R440)
+    enabled: true
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:SV_IDP_CLIENT_PRECIOS_SECRET)
+    protocol: openid-connect
+    defaultClientScopes: [basic, service_account, sv-aud]
+    optionalClientScopes: []
 
 # --- Client scopes y mappers (design §2: tenant, roles, aud; R46, R54) ---
 clientScopes:
