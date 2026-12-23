@@ -24,13 +24,14 @@ jobs:
       packages: write
     with:
       servicio: organizacion
+      libs-go-ref: tarea/04-catalogo-T9
 
   secretos:
     uses: sygns13/sisventas-v2-plataforma/.github/workflows/secrets.yml@v1
 
   e2e:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     needs: go
-    uses: sygns13/sisventas-v2-plataforma/.github/workflows/e2e.yml@v1
+    uses: sygns13/sisventas-v2-plataforma/.github/workflows/e2e.yml@tarea/04-catalogo-T9
     with:
       servicio: organizacion
+      rama: tarea/04-catalogo-T9
