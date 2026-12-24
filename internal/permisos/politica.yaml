@@ -10,3 +10,4 @@ roles:
 servicios:
   svc-migracion: [organizacion:estado-leer, organizacion:snapshots, organizacion:snapshots-todos]
   svc-facturacion: [organizacion:estado-leer, organizacion:snapshots]
+  svc-precios: [organizacion:estado-leer, organizacion:snapshots]
