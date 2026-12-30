@@ -178,7 +178,7 @@ func nuevoKeycloak(t *testing.T) *kcPrueba {
 		"SV_DOMINIO": "sisventas.localhost", "SV_IDP_MIGRACION_HABILITADO": "false",
 		"SV_IDP_CLIENT_ORGANIZACION_SECRET": k.secreto,
 	}
-	for _, c := range []string{"FACTURACION", "REPORTES", "MIGRACION", "VENTAS", "COMPRAS", "PRECIOS"} {
+	for _, c := range []string{"FACTURACION", "REPORTES", "MIGRACION", "VENTAS", "COMPRAS", "PRECIOS", "INVENTARIO"} {
 		env["SV_IDP_CLIENT_"+c+"_SECRET"] = azar(16)
 	}
 	ejecutar(ctx, t, "keycloak-config-cli", imagen("SV_IMG_KC_CONFIG_CLI", imgConfigCLI),
