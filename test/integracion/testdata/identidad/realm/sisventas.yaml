@@ -277,6 +277,20 @@ clients:
     protocol: openid-connect
     defaultClientScopes: [basic, service_account, sv-aud]
     optionalClientScopes: []
+  - clientId: svc-catalogo
+    name: svc-catalogo
+    description: Catálogo (04) → Inventario (07), movimientos de un producto (CAT-R7)
+    enabled: true
+    publicClient: false
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:SV_IDP_CLIENT_CATALOGO_SECRET)
+    protocol: openid-connect
+    defaultClientScopes: [basic, service_account, sv-aud]
+    optionalClientScopes: []
 
 # --- Client scopes y mappers (design §2: tenant, roles, aud; R46, R54) ---
 clientScopes:
