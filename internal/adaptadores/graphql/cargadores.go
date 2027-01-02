@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -20,19 +21,72 @@ import (
 
 // esperaLote: cuánto junta claves cada DataLoader antes de consultar. Las
 // listas (páginas, establecimientos, _entities) no dependen de esta espera:
-// su resolver precarga el lote desde una goroutine (cargarVarios); la espera
+// su resolver pone todas sus claves juntas en el lote (cargarVarios); la espera
 // solo agrupa lo que gqlgen pide en paralelo fuera de ellas (GQL-R2).
 var esperaLote = 3 * time.Millisecond
+
+// cargador: DataLoader con caché por clave cuya unidad es el grupo de claves
+// de una llamada, no cada clave. Encolarlas una a una partía el lote si la
+// goroutine se pausaba más que esperaLote a mitad de la lista.
+type cargador[K comparable, V any] struct {
+	dl    *dataloadgen.Loader[*[]K, map[K]V]
+	mu    sync.Mutex
+	cache map[K]func() (map[K]V, error) // el lote donde está cada clave pedida
+}
+
+func nuevoCargador[K comparable, V any](leer func(context.Context, []K) (map[K]V, error)) *cargador[K, V] {
+	return &cargador[K, V]{cache: map[K]func() (map[K]V, error){}, dl: dataloadgen.NewMappedLoader(
+		func(ctx context.Context, grupos []*[]K) (map[*[]K]map[K]V, error) {
+			var ks []K // sin repetidas: cada clave se pide una sola vez (cache)
+			for _, g := range grupos {
+				ks = append(ks, *g...)
+			}
+			vs, err := leer(ctx, ks)
+			if err != nil {
+				return nil, err
+			}
+			out := make(map[*[]K]map[K]V, len(grupos))
+			for _, g := range grupos {
+				out[g] = vs
+			}
+			return out, nil
+		}, dataloadgen.WithWait(esperaLote))}
+}
+
+// lotes: el lote de cada clave; las que nadie pidió antes entran juntas en uno.
+func (c *cargador[K, V]) lotes(ctx context.Context, ks []K) []func() (map[K]V, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	nuevas := new([]K)
+	vistas := map[K]bool{}
+	for _, k := range ks {
+		if c.cache[k] == nil && !vistas[k] {
+			vistas[k] = true
+			*nuevas = append(*nuevas, k)
+		}
+	}
+	if len(*nuevas) > 0 {
+		lote := c.dl.LoadThunk(ctx, nuevas)
+		for _, k := range *nuevas {
+			c.cache[k] = lote
+		}
+	}
+	out := make([]func() (map[K]V, error), len(ks))
+	for i, k := range ks {
+		out[i] = c.cache[k]
+	}
+	return out
+}
 
 // cargadores: DataLoader por petición (el caché vive lo que la petición; el
 // tenant es el del contexto de la petición, ADR-005).
 type cargadores struct {
-	empresas         *dataloadgen.Loader[uuid.UUID, dominio.Empresa]
-	establecimientos *dataloadgen.Loader[uuid.UUID, dominio.Establecimiento]
-	usuarios         *dataloadgen.Loader[string, dominio.UsuarioEmpresa]
-	deUsuario        *dataloadgen.Loader[string, []dominio.Establecimiento]
-	distritos        *dataloadgen.Loader[string, dominio.Distrito]
-	tiposDocumento   *dataloadgen.Loader[string, dominio.TipoDocumento]
+	empresas         *cargador[uuid.UUID, dominio.Empresa]
+	establecimientos *cargador[uuid.UUID, dominio.Establecimiento]
+	usuarios         *cargador[string, dominio.UsuarioEmpresa]
+	deUsuario        *cargador[string, []dominio.Establecimiento]
+	distritos        *cargador[string, dominio.Distrito]
+	tiposDocumento   *cargador[string, dominio.TipoDocumento]
 }
 
 // porClave arma el lote de un DataLoader a partir de una lectura por ids.
@@ -51,19 +105,18 @@ func porClave[K comparable, V any](leer func(context.Context, []K) ([]V, error),
 }
 
 func nuevosCargadores(l aplicacion.Lecturas) *cargadores {
-	op := dataloadgen.WithWait(esperaLote)
 	return &cargadores{
-		empresas: dataloadgen.NewMappedLoader(porClave(l.EmpresasPorID,
-			func(e dominio.Empresa) uuid.UUID { return e.ID }), op),
-		establecimientos: dataloadgen.NewMappedLoader(porClave(l.EstablecimientosPorID,
-			func(e dominio.Establecimiento) uuid.UUID { return e.ID }), op),
-		usuarios: dataloadgen.NewMappedLoader(porClave(l.UsuariosPorID,
-			func(u dominio.UsuarioEmpresa) string { return u.ID }), op),
-		deUsuario: dataloadgen.NewMappedLoader(l.EstablecimientosDeUsuarios, op),
-		distritos: dataloadgen.NewMappedLoader(porClave(l.DistritosPorUbigeo,
-			func(d dominio.Distrito) string { return d.Ubigeo }), op),
-		tiposDocumento: dataloadgen.NewMappedLoader(porClave(l.TiposDocumentoPorCodigo,
-			func(t dominio.TipoDocumento) string { return t.Codigo }), op),
+		empresas: nuevoCargador(porClave(l.EmpresasPorID,
+			func(e dominio.Empresa) uuid.UUID { return e.ID })),
+		establecimientos: nuevoCargador(porClave(l.EstablecimientosPorID,
+			func(e dominio.Establecimiento) uuid.UUID { return e.ID })),
+		usuarios: nuevoCargador(porClave(l.UsuariosPorID,
+			func(u dominio.UsuarioEmpresa) string { return u.ID })),
+		deUsuario: nuevoCargador(l.EstablecimientosDeUsuarios),
+		distritos: nuevoCargador(porClave(l.DistritosPorUbigeo,
+			func(d dominio.Distrito) string { return d.Ubigeo })),
+		tiposDocumento: nuevoCargador(porClave(l.TiposDocumentoPorCodigo,
+			func(t dominio.TipoDocumento) string { return t.Codigo })),
 	}
 }
 
@@ -83,38 +136,33 @@ func cargadoresDe(ctx context.Context) *cargadores {
 }
 
 // buscar carga una clave; ok = false si no existe (en el tenant).
-func buscar[K comparable, V any](ctx context.Context, l *dataloadgen.Loader[K, V], k K) (v V, ok bool, err error) {
-	v, err = l.Load(ctx, k)
-	if errors.Is(err, dataloadgen.ErrNotFound) {
-		return v, false, nil
+func buscar[K comparable, V any](ctx context.Context, l *cargador[K, V], k K) (v V, ok bool, err error) {
+	vs, err := l.lotes(ctx, []K{k})[0]()
+	if err != nil {
+		return v, false, err
 	}
-	return v, err == nil, err
+	v, ok = vs[k]
+	return v, ok, nil
 }
 
-// cargarVarios pone todas las claves en el lote del DataLoader desde una
-// sola goroutine (un lote determinista, sin depender de que las goroutines
-// de gqlgen lleguen dentro de EsperaLote) y devuelve un valor por clave
-// (nil si no existe en el tenant).
-func cargarVarios[K comparable, V any](ctx context.Context, l *dataloadgen.Loader[K, V], ks []K) ([]*V, error) {
-	thunks := make([]func() (V, error), len(ks))
-	for i, k := range ks {
-		thunks[i] = l.LoadThunk(ctx, k)
-	}
+// cargarVarios pide todas las claves en un mismo lote y devuelve un valor por
+// clave (nil si no existe en el tenant).
+func cargarVarios[K comparable, V any](ctx context.Context, l *cargador[K, V], ks []K) ([]*V, error) {
 	out := make([]*V, len(ks))
-	for i, th := range thunks {
-		v, err := th()
-		switch {
-		case err == nil:
-			out[i] = &v
-		case !errors.Is(err, dataloadgen.ErrNotFound):
+	for i, lote := range l.lotes(ctx, ks) {
+		vs, err := lote()
+		if err != nil {
 			return nil, err
+		}
+		if v, ok := vs[ks[i]]; ok {
+			out[i] = &v
 		}
 	}
 	return out, nil
 }
 
 // porIDs: cargarVarios con ids de texto; un id que conv no acepta no existe.
-func porIDs[K comparable, V any](ctx context.Context, l *dataloadgen.Loader[K, V], ids []string, conv func(string) (K, bool)) ([]*V, error) {
+func porIDs[K comparable, V any](ctx context.Context, l *cargador[K, V], ids []string, conv func(string) (K, bool)) ([]*V, error) {
 	ks := make([]K, 0, len(ids))
 	pos := make([]int, len(ids))
 	for i, id := range ids {
@@ -178,20 +226,10 @@ func pedido(ctx context.Context, tipos []string, ruta ...string) bool {
 	return true
 }
 
-// precargar: un lote con las claves únicas (los resolvers de campo las
-// encuentran en el caché). Los errores los informa el resolver del campo.
-func precargar[K comparable, V any](ctx context.Context, l *dataloadgen.Loader[K, V], ks []K) {
-	unicas := make([]K, 0, len(ks))
-	vistas := make(map[K]bool, len(ks))
-	for _, k := range ks {
-		if !vistas[k] {
-			vistas[k] = true
-			unicas = append(unicas, k)
-		}
-	}
-	if len(unicas) > 0 {
-		_, _ = cargarVarios(ctx, l, unicas)
-	}
+// precargar: cargarVarios sin resultado (los resolvers de campo encuentran las
+// claves en el caché). Los errores los informa el resolver del campo.
+func precargar[K comparable, V any](ctx context.Context, l *cargador[K, V], ks []K) {
+	_, _ = cargarVarios(ctx, l, ks)
 }
 
 // precargarUbigeos: los distritos de una lista de establecimientos, si la

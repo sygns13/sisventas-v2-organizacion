@@ -414,3 +414,13 @@ func TestLotes_SinDependerDelTiempo(t *testing.T) {
 		t.Errorf("DistritosPorUbigeo: %d llamadas, se esperaban ≤ 3", n)
 	}
 }
+
+// Una lista es una sola lectura aunque encolar sus claves tarde más que la
+// espera del DataLoader (goroutine pausada en CI).
+func TestCargarVarios_UnaLectura(t *testing.T) {
+	defer graphqlapi.ConEsperaLote(time.Nanosecond)()
+	n, err := graphqlapi.LlamadasCargarVarios(t.Context(), 50_000)
+	if err != nil || n != 1 {
+		t.Fatalf("%d lecturas, se esperaba 1; err=%v", n, err)
+	}
+}
