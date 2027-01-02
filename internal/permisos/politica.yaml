@@ -12,3 +12,4 @@ servicios:
   svc-facturacion: [organizacion:estado-leer, organizacion:snapshots]
   svc-precios: [organizacion:estado-leer, organizacion:snapshots]
   svc-inventario: [organizacion:estado-leer, organizacion:snapshots]
+  svc-compras: [organizacion:estado-leer, organizacion:snapshots]

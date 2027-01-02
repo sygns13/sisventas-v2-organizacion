@@ -159,6 +159,14 @@ func TestGRPC_Seguridad(t *testing.T) {
 			s.Ejecutar(t)
 		})
 	}
+	// Compras pide las de una empresa (08-compras T2), nunca las de todas.
+	compras := conToken(t.Context(), a.idp.Firmar(a.idp.Servicio("svc-compras")))
+	if err := snapshotA(compras); err != nil {
+		t.Errorf("svc-compras: %v", err)
+	}
+	if err := snapshotsTodos(compras); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("svc-compras, todas las empresas: %v, se esperaba PermissionDenied", err)
+	}
 	usuario := a.idp.Firmar(a.idp.Usuario(testkit.TenantA, "empresa-owner"))
 	for nombre, llamar := range map[string]func(context.Context) error{"estado": estado, "snapshot": snapshotA, "todos": snapshotsTodos} {
 		if err := llamar(conToken(t.Context(), usuario)); status.Code(err) != codes.PermissionDenied {
